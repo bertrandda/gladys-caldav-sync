@@ -10,6 +10,14 @@ the notes of the version's GitHub Release.
 
 ## [Unreleased]
 
+### Fixed
+
+- Passwords and usernames with accented or other non-ASCII characters (é, ç,
+  €…) are sent in UTF-8, as the former Gladys CalDAV integration did. Servers
+  such as Infomaniak refused them ("Invalid credentials: PROPFIND … returned
+  401 Unauthorized"), and characters beyond Latin-1 (€, œ…) failed the
+  connection.
+
 ## [1.1.0] - 2026-11-08
 
 ### Added

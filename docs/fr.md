@@ -28,18 +28,18 @@ vous ne l'avez pas activée.
 3. Cliquez sur **Activer**. Vos calendriers apparaissent quelques secondes
    plus tard.
 
-| Fournisseur | URL du serveur                                        | Remarques                                                                      |
-| ----------- | ----------------------------------------------------- | ------------------------------------------------------------------------------ |
-| Google      | dans la liste (`https://www.google.com/calendar/dav`) | Adresse Gmail + mot de passe d'application (validation en deux étapes activée) |
-| iCloud      | dans la liste (`https://caldav.icloud.com`)           | Identifiant Apple + mot de passe d'application (obligatoire)                   |
-| Fastmail    | dans la liste (`https://caldav.fastmail.com`)         | Mot de passe d'application avec l'accès CalDAV                                 |
-| Infomaniak  | dans la liste (`https://sync.infomaniak.com`)         | Identifiant Infomaniak (pas l'adresse e-mail) + mot de passe d'application     |
-| Nextcloud   | `https://cloud.exemple.fr/remote.php/dav`             | Mot de passe d'application : Paramètres → Sécurité                             |
-| Framagenda  | `https://framagenda.org/remote.php/dav`               | Mot de passe d'application : Paramètres → Sécurité                             |
-| Baïkal      | `https://dav.exemple.fr/dav.php`                      |                                                                                |
-| Radicale    | `https://dav.exemple.fr` (ou `http://ip:5232`)        |                                                                                |
-| SOGo        | `https://mail.exemple.fr/SOGo/dav`                    |                                                                                |
-| Synology    | `https://nas.exemple.fr:5001/caldav`                  |                                                                                |
+| Fournisseur | URL du serveur                                        | Remarques                                                                           |
+| ----------- | ----------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| Google      | dans la liste (`https://www.google.com/calendar/dav`) | Adresse Gmail + mot de passe d'application (validation en deux étapes activée)      |
+| iCloud      | dans la liste (`https://caldav.icloud.com`)           | Identifiant Apple + mot de passe d'application (obligatoire)                        |
+| Fastmail    | dans la liste (`https://caldav.fastmail.com`)         | Mot de passe d'application avec l'accès CalDAV                                      |
+| Infomaniak  | dans la liste (`https://sync.infomaniak.com`)         | Identifiant court type `AB12345` (pas l'e-mail) + mot de passe d'application si 2FA |
+| Nextcloud   | `https://cloud.exemple.fr/remote.php/dav`             | Mot de passe d'application : Paramètres → Sécurité                                  |
+| Framagenda  | `https://framagenda.org/remote.php/dav`               | Mot de passe d'application : Paramètres → Sécurité                                  |
+| Baïkal      | `https://dav.exemple.fr/dav.php`                      |                                                                                     |
+| Radicale    | `https://dav.exemple.fr` (ou `http://ip:5232`)        |                                                                                     |
+| SOGo        | `https://mail.exemple.fr/SOGo/dav`                    |                                                                                     |
+| Synology    | `https://nas.exemple.fr:5001/caldav`                  |                                                                                     |
 
 L'intégration découvre elle-même vos calendriers depuis cette URL (principal
 et dossier de calendriers) : inutile d'indiquer l'adresse de chaque calendrier.
