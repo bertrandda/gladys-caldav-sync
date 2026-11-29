@@ -24,18 +24,18 @@ are personal data, nothing is synced until you enable it.
      one.
 3. Click **Enable**. Your calendars show up a few seconds later.
 
-| Provider   | Server URL                                          | Notes                                                         |
-| ---------- | --------------------------------------------------- | ------------------------------------------------------------- |
-| Google     | in the list (`https://www.google.com/calendar/dav`) | Gmail address + app password (2-Step Verification must be on) |
-| iCloud     | in the list (`https://caldav.icloud.com`)           | Apple ID + app-specific password (mandatory)                  |
-| Fastmail   | in the list (`https://caldav.fastmail.com`)         | App password with CalDAV access                               |
-| Infomaniak | in the list (`https://sync.infomaniak.com`)         | Infomaniak login (not the email address) + app password       |
-| Nextcloud  | `https://cloud.example.com/remote.php/dav`          | App password: Settings → Security                             |
-| Framagenda | `https://framagenda.org/remote.php/dav`             | App password: Settings → Security                             |
-| Baïkal     | `https://dav.example.com/dav.php`                   |                                                               |
-| Radicale   | `https://dav.example.com` (or `http://ip:5232`)     |                                                               |
-| SOGo       | `https://mail.example.com/SOGo/dav`                 |                                                               |
-| Synology   | `https://nas.example.com:5001/caldav`               |                                                               |
+| Provider   | Server URL                                          | Notes                                                                  |
+| ---------- | --------------------------------------------------- | ---------------------------------------------------------------------- |
+| Google     | in the list (`https://www.google.com/calendar/dav`) | Gmail address + app password (2-Step Verification must be on)          |
+| iCloud     | in the list (`https://caldav.icloud.com`)           | Apple ID + app-specific password (mandatory)                           |
+| Fastmail   | in the list (`https://caldav.fastmail.com`)         | App password with CalDAV access                                        |
+| Infomaniak | in the list (`https://sync.infomaniak.com`)         | Short login like `AB12345` (not the email) + app password if 2FA is on |
+| Nextcloud  | `https://cloud.example.com/remote.php/dav`          | App password: Settings → Security                                      |
+| Framagenda | `https://framagenda.org/remote.php/dav`             | App password: Settings → Security                                      |
+| Baïkal     | `https://dav.example.com/dav.php`                   |                                                                        |
+| Radicale   | `https://dav.example.com` (or `http://ip:5232`)     |                                                                        |
+| SOGo       | `https://mail.example.com/SOGo/dav`                 |                                                                        |
+| Synology   | `https://nas.example.com:5001/caldav`               |                                                                        |
 
 The integration discovers your calendars from that URL (principal and
 calendar home): no need to enter the address of each calendar. Task lists are

@@ -2,7 +2,9 @@
 // CalDAV client: the only module that talks to the user's CalDAV server.
 //
 // Built on tsdav, which handles the service discovery (/.well-known/caldav,
-// current-user-principal, calendar-home-set) and the WebDAV requests. The rest
+// current-user-principal, calendar-home-set) and the WebDAV requests, except
+// the Basic `Authorization` header, built here in UTF-8 (see
+// basicAuthorization). The rest
 // of the integration only sees this small surface, so the tests replace it with
 // an in-memory fake (see `createClient` in src/app.js):
 //
@@ -147,6 +149,19 @@ export function readObjectResponses(responses, calendarUrl) {
 }
 
 /**
+ * Basic `Authorization` header of an account, in UTF-8 (RFC 7617), as
+ * browsers, Thunderbird, DAVx⁵ and the former Gladys CalDAV integration send
+ * it. tsdav encodes it in Latin-1: "é" goes out as the byte E9 instead of
+ * C3 A9, which servers such as Infomaniak answer with a 401, and "€" or "œ"
+ * make it throw before any request.
+ * @param {{ username: string, password: string }} account
+ * @returns {string}
+ */
+export function basicAuthorization({ username, password }) {
+  return `Basic ${Buffer.from(`${username}:${password}`, 'utf8').toString('base64')}`;
+}
+
+/**
  * Connect to a CalDAV server with Basic authentication.
  * @param {{ server_url: string, username: string, password: string }} account
  *   normalized account (see normalizeAccount in src/config.js)
@@ -163,9 +178,13 @@ export async function createCalDavClient(account, { fetch: fetchImpl } = {}) {
     defaultAccountType: 'caldav',
     fetch: httpFetch,
   });
-  // Service discovery: resolves the principal and the calendar home.
+  // Service discovery: resolves the principal and the calendar home. Not
+  // `login()`, which recomputes the header in Latin-1: tsdav keeps a preset
+  // Basic header for every request. The client stays a Basic one, so tsdav
+  // still switches to Digest when a server offers only Digest (Baïkal).
+  client.authHeaders = { authorization: basicAuthorization(account) };
   try {
-    await client.login();
+    client.account = await client.createAccount({ account: { accountType: 'caldav' } });
   } catch (error) {
     throw new Error(`CalDAV discovery failed: ${error.message}`, { cause: error });
   }

@@ -6,7 +6,13 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createCalDavClient, feedUrl, readObjectResponses } from '../src/caldav.js';
+import { createHash } from 'node:crypto';
+import {
+  basicAuthorization,
+  createCalDavClient,
+  feedUrl,
+  readObjectResponses,
+} from '../src/caldav.js';
 import { ics, vevent } from './helpers.js';
 
 const SERVER = 'https://dav.example.com';
@@ -52,6 +58,9 @@ const objectResponse = (href, text) =>
  *   asking for the data
  * @param {Record<string, Response | Error>} [options.feeds] answers of the
  *   feed URLs (any host other than the DAV server)
+ * @param {(request: { method: string, uri: string, authorization: string | null })
+ *   => Response | undefined} [options.auth] checks the credentials of each DAV
+ *   request: an answer refuses the request
  */
 function fakeServer({
   objects,
@@ -59,6 +68,7 @@ function fakeServer({
   listCollection = false,
   dataQueryStatus = 207,
   feeds = {},
+  auth,
 }) {
   const requests = [];
   const xml = (body, status = 207) =>
@@ -76,6 +86,14 @@ function fakeServer({
         throw answer;
       }
       return answer ?? new Response('', { status: 404, statusText: 'Not Found' });
+    }
+    const refusal = auth?.({
+      method,
+      uri: `${url.pathname}${url.search}`,
+      authorization: new Headers(init.headers).get('authorization'),
+    });
+    if (refusal) {
+      return refusal;
     }
     if (url.pathname.startsWith('/.well-known/')) {
       return new Response('', { status: 404 });
@@ -230,6 +248,86 @@ test('both reads failing: the error names the two requests', async () => {
 test('a failing discovery says so', async () => {
   const fetch = async () => new Response('', { status: 401, statusText: 'Unauthorized' });
   await assert.rejects(createCalDavClient(ACCOUNT, { fetch }), /^Error: CalDAV discovery failed/);
+});
+
+// --- Authentication ------------------------------------------------------------
+
+const ACCENTED = { server_url: SERVER, username: 'AB12345', password: 'pâté€' };
+
+const unauthorized = (challenge) =>
+  new Response('', {
+    status: 401,
+    statusText: 'Unauthorized',
+    headers: { 'www-authenticate': challenge },
+  });
+
+test('basicAuthorization encodes the credentials in UTF-8 (RFC 7617)', () => {
+  assert.equal(
+    basicAuthorization({ username: 'test', password: '123£' }),
+    'Basic dGVzdDoxMjPCow==',
+  );
+});
+
+test('sends accented credentials in UTF-8, as servers like Infomaniak expect', async () => {
+  const expected = `Basic ${Buffer.from('AB12345:pâté€', 'utf8').toString('base64')}`;
+  // Infomaniak answered 401 to tsdav's Latin-1 encoding of the same password.
+  const server = fakeServer({
+    objects: OBJECTS,
+    auth: ({ authorization }) =>
+      authorization === expected ? undefined : unauthorized('Basic realm="sync"'),
+  });
+  const client = await createCalDavClient(ACCENTED, { fetch: server.fetch });
+  const [calendar] = await client.listCalendars();
+  assert.equal((await client.fetchObjects(calendar, WINDOW)).length, 2);
+  const davRequests = server.requests.filter((request) => request.url.startsWith(`${SERVER}/`));
+  assert.ok(davRequests.length > 0);
+  for (const request of davRequests) {
+    assert.equal(new Headers(request.headers).get('authorization'), expected);
+  }
+});
+
+const md5 = (text) => createHash('md5').update(text, 'utf8').digest('hex');
+
+// Whether a Digest Authorization header (qop=auth, MD5) proves the password.
+function validDigest(authorization, method, { username, password }) {
+  if (!authorization?.startsWith('Digest ')) {
+    return false;
+  }
+  const params = Object.fromEntries(
+    [...authorization.matchAll(/(\w+)=(?:"([^"]*)"|([^\s,]+))/g)].map((match) => [
+      match[1],
+      match[2] ?? match[3],
+    ]),
+  );
+  const ha1 = md5(`${username}:${params.realm}:${password}`);
+  const ha2 = md5(`${method}:${params.uri}`);
+  const response = md5(`${ha1}:${params.nonce}:${params.nc}:${params.cnonce}:${params.qop}:${ha2}`);
+  return params.username === username && params.response === response;
+}
+
+test('still switches to Digest for a server offering only Digest', async () => {
+  const server = fakeServer({
+    objects: OBJECTS,
+    auth: ({ method, authorization }) =>
+      validDigest(authorization, method, ACCENTED)
+        ? undefined
+        : unauthorized('Digest realm="dav", nonce="n0nce", qop="auth", algorithm=MD5'),
+  });
+  const client = await createCalDavClient(ACCENTED, { fetch: server.fetch });
+  const [calendar] = await client.listCalendars();
+  assert.equal(calendar.name, 'Main');
+  assert.equal((await client.fetchObjects(calendar, WINDOW)).length, 2);
+});
+
+test('refused credentials are a discovery failure', async () => {
+  const server = fakeServer({
+    objects: OBJECTS,
+    auth: () => unauthorized('Basic realm="sync"'),
+  });
+  await assert.rejects(
+    createCalDavClient(ACCENTED, { fetch: server.fetch }),
+    /^Error: CalDAV discovery failed: Invalid credentials/,
+  );
 });
 
 test('readObjectResponses keeps the readable objects and lists the others', () => {
