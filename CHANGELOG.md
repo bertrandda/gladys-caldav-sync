@@ -10,6 +10,13 @@ the notes of the version's GitHub Release.
 
 ## [Unreleased]
 
+### Changed
+
+- The account form and the documentation say that an app password is
+  mandatory, not only recommended, when two-factor authentication is on
+  (Google, Infomaniak…), and the troubleshooting explains the "Invalid
+  credentials … 401 Unauthorized" error.
+
 ## [1.1.1] - 2026-11-29
 
 ### Fixed

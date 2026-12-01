@@ -79,8 +79,8 @@
       "type": "section",
       "label": { "en": "Your CalDAV account", "fr": "Votre compte CalDAV" },
       "description": {
-        "en": "Pick your provider, or \"Other\" and type the URL of your server: Nextcloud https://cloud.example.com/remote.php/dav, Framagenda https://framagenda.org/remote.php/dav, Baïkal https://dav.example.com/dav.php. Use an app password when your provider offers one: mandatory for Google (2-Step Verification on) and iCloud.",
-        "fr": "Choisissez votre fournisseur, ou « Autre » et saisissez l'URL de votre serveur : Nextcloud https://cloud.exemple.fr/remote.php/dav, Framagenda https://framagenda.org/remote.php/dav, Baïkal https://dav.exemple.fr/dav.php. Utilisez un mot de passe d'application si votre fournisseur en propose : obligatoire pour Google (validation en deux étapes activée) et iCloud."
+        "en": "Pick your provider, or \"Other\" and type the URL of your server: Nextcloud https://cloud.example.com/remote.php/dav, Framagenda https://framagenda.org/remote.php/dav, Baïkal https://dav.example.com/dav.php. Use an app password when your provider offers one: mandatory for iCloud and whenever two-factor authentication is on (Google, Infomaniak…).",
+        "fr": "Choisissez votre fournisseur, ou « Autre » et saisissez l'URL de votre serveur : Nextcloud https://cloud.exemple.fr/remote.php/dav, Framagenda https://framagenda.org/remote.php/dav, Baïkal https://dav.exemple.fr/dav.php. Utilisez un mot de passe d'application si votre fournisseur en propose : obligatoire pour iCloud et dès que la double authentification est activée (Google, Infomaniak…)."
       }
     },
     {
@@ -127,8 +127,8 @@
       "type": "secret",
       "label": { "en": "Password", "fr": "Mot de passe" },
       "description": {
-        "en": "An app password is recommended.",
-        "fr": "Un mot de passe d'application est recommandé."
+        "en": "An app password is required when two-factor authentication is on (Google, Infomaniak…) and for iCloud; recommended otherwise.",
+        "fr": "Un mot de passe d'application est obligatoire si la double authentification est activée (Google, Infomaniak…) et pour iCloud ; recommandé sinon."
       },
       "required": true
     }

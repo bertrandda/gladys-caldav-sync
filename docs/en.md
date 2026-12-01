@@ -21,7 +21,9 @@ are personal data, nothing is synced until you enable it.
      below) — a URL typed here is always used, whatever the provider;
    - your **username**;
    - your **password** — use an **app password** when your provider offers
-     one.
+     one. It is **mandatory** for iCloud and whenever two-factor authentication
+     is on for your account (Google, Infomaniak…): the account password is
+     then refused.
 3. Click **Enable**. Your calendars show up a few seconds later.
 
 | Provider   | Server URL                                          | Notes                                                                  |
@@ -105,8 +107,12 @@ causes:
 - **Wrong URL** — check the URL in a CalDAV client (Thunderbird, DAVx⁵); try
   the root URL of the server, the `/.well-known/caldav` discovery is
   automatic.
-- **Credentials refused** — with two-factor authentication enabled, an app
-  password is required.
+- **Credentials refused** ("Invalid credentials: PROPFIND … returned 401
+  Unauthorized" in the logs) — the server refuses the username or the
+  password. With two-factor authentication on, the account password does not
+  work: create an **app password** at your provider and type it instead. At
+  Infomaniak, the username is the short login like `AB12345` (shown by the
+  synchronization assistant), not the email address.
 - **Self-signed certificate** — the server must present a valid HTTPS
   certificate (or be reached over HTTP on the local network).
 - **"N object(s) the server could not return were skipped"** — the server

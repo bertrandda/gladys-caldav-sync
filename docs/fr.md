@@ -24,7 +24,9 @@ vous ne l'avez pas activée.
      soit le fournisseur ;
    - votre **nom d'utilisateur** ;
    - votre **mot de passe** — utilisez un **mot de passe d'application** si
-     votre fournisseur en propose un.
+     votre fournisseur en propose un. Il est **obligatoire** pour iCloud et
+     dès que la double authentification est activée sur votre compte (Google,
+     Infomaniak…) : le mot de passe du compte est alors refusé.
 3. Cliquez sur **Activer**. Vos calendriers apparaissent quelques secondes
    plus tard.
 
@@ -112,8 +114,13 @@ les plus fréquentes :
 - **URL incorrecte** — vérifiez l'URL dans un client CalDAV (Thunderbird,
   DAVx⁵) ; essayez l'URL racine du serveur, la découverte
   `/.well-known/caldav` est automatique.
-- **Identifiants refusés** — avec la double authentification activée, un
-  mot de passe d'application est indispensable.
+- **Identifiants refusés** (« Invalid credentials: PROPFIND … returned 401
+  Unauthorized » dans les logs) — le serveur refuse l'identifiant ou le mot
+  de passe. Avec la double authentification activée, le mot de passe du
+  compte ne fonctionne pas : créez un **mot de passe d'application** chez
+  votre fournisseur et saisissez-le à la place. Chez Infomaniak, l'identifiant
+  est l'identifiant court de type `AB12345` (affiché par l'assistant de
+  synchronisation), pas l'adresse e-mail.
 - **Certificat auto-signé** — le serveur doit présenter un certificat HTTPS
   valide (ou être joint en HTTP sur le réseau local).
 - **« N object(s) the server could not return were skipped »** — le serveur
