@@ -10,6 +10,8 @@ the notes of the version's GitHub Release.
 
 ## [Unreleased]
 
+## [1.1.2] - 2026-12-01
+
 ### Changed
 
 - The account form and the documentation say that an app password is
@@ -70,7 +72,8 @@ the notes of the version's GitHub Release.
 - "Sync now" action in the Configuration screen.
 - Connection status reporting the accounts that fail to sync.
 
-[Unreleased]: https://github.com/bertrandda/gladys-caldav-sync/compare/v1.1.1...HEAD
+[Unreleased]: https://github.com/bertrandda/gladys-caldav-sync/compare/v1.1.2...HEAD
+[1.1.2]: https://github.com/bertrandda/gladys-caldav-sync/compare/v1.1.1...v1.1.2
 [1.1.1]: https://github.com/bertrandda/gladys-caldav-sync/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/bertrandda/gladys-caldav-sync/compare/v1.0.1...v1.1.0
 [1.0.1]: https://github.com/bertrandda/gladys-caldav-sync/compare/v1.0.0...v1.0.1
