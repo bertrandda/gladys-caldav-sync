@@ -178,6 +178,96 @@ END:VEVENT`;
   });
 }
 
+test('an UNTIL without time includes the occurrence of that day', () => {
+  // [DTSTART, UNTIL, expected starts], the times in UTC.
+  for (const [dtstart, until, expected] of [
+    [';TZID=Europe/Paris:20261005T090000', '20261006', ['05T07:00', '06T07:00']],
+    // The day is the one of the event: 23:30 in New York is the next day in UTC.
+    [';TZID=America/New_York:20261005T233000', '20261006', ['06T03:30', '07T03:30']],
+    // 00:30 in Paris on 07/10 is still 06/10 in UTC, but after the last day.
+    [';TZID=Europe/Paris:20261005T003000', '20261006', ['04T22:30', '05T22:30']],
+    [':20261005T090000Z', '20261006', ['05T09:00', '06T09:00']],
+  ]) {
+    const events = expandEvents(
+      [
+        ics(`BEGIN:VEVENT
+UID:daily
+DTSTART${dtstart}
+RRULE:FREQ=DAILY;UNTIL=${until}
+SUMMARY:Daily
+END:VEVENT`),
+      ],
+      window,
+    );
+    assert.deepEqual(
+      events.map((e) => e.start),
+      expected.map((start) => `2026-10-${start}:00.000Z`),
+      `DTSTART${dtstart}`,
+    );
+  }
+});
+
+test('a full-day event keeps its UNTIL', () => {
+  const events = expandEvents(
+    [
+      ics(`BEGIN:VEVENT
+UID:bins
+DTSTART;VALUE=DATE:20261005
+RRULE:FREQ=DAILY;UNTIL=20261007
+SUMMARY:Bins
+END:VEVENT`),
+    ],
+    window,
+  );
+  assert.deepEqual(
+    events.map((e) => e.start),
+    ['2026-10-05', '2026-10-06', '2026-10-07'],
+  );
+});
+
+test('a modified occurrence only replaces the one of its own event', () => {
+  // A feed holds every event in one VCALENDAR; these ones share their slots.
+  const daily = (uid) => `BEGIN:VEVENT
+UID:${uid}
+DTSTART:20261005T090000Z
+RRULE:FREQ=DAILY;COUNT=3
+SUMMARY:${uid}
+END:VEVENT`;
+  const events = expandEvents(
+    [
+      ics(
+        daily('a'),
+        `BEGIN:VEVENT
+UID:a
+RECURRENCE-ID:20261006T090000Z
+DTSTART:20261006T150000Z
+SUMMARY:a (moved)
+END:VEVENT
+BEGIN:VEVENT
+UID:a
+RECURRENCE-ID:20261007T090000Z
+DTSTART:20261007T090000Z
+STATUS:CANCELLED
+SUMMARY:a
+END:VEVENT`,
+        daily('b'),
+      ),
+    ],
+    window,
+  );
+  const startsOf = (uid) =>
+    events.filter((e) => e.uid === uid).map((e) => [e.summary, e.start.slice(8, 13)]);
+  assert.deepEqual(startsOf('a'), [
+    ['a', '05T09'],
+    ['a (moved)', '06T15'],
+  ]);
+  assert.deepEqual(startsOf('b'), [
+    ['b', '05T09'],
+    ['b', '06T09'],
+    ['b', '07T09'],
+  ]);
+});
+
 test('without VTIMEZONE, a RECURRENCE-ID and a DTEND in UTC are matched', () => {
   const events = expandEvents(
     [

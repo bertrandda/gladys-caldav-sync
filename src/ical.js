@@ -170,10 +170,28 @@ function inheritStartZone(vevent) {
       }
     }
   }
+}
+
+/**
+ * Give the UNTIL of a timed event what it may lack compared with DTSTART, a
+ * time or a zone: ical.js compares it as is with every occurrence.
+ */
+function completeUntil(vevent) {
+  const start = vevent.getFirstPropertyValue('dtstart');
+  if (start.isDate) {
+    return;
+  }
   for (const property of vevent.getAllProperties('rrule')) {
-    const { until } = property.getFirstValue();
-    if (until && !until.isDate && until.zone === ICAL.Timezone.localTimezone) {
-      until.zone = vevent.parent.getTimeZoneByID(tzid);
+    const rule = property.getFirstValue();
+    if (rule.until?.isDate) {
+      // Midnight for ical.js, which would drop the occurrence of the last day.
+      const { year, month, day } = rule.until;
+      rule.until = new ICAL.Time(
+        { year, month, day, hour: 23, minute: 59, second: 59 },
+        start.zone,
+      );
+    } else if (rule.until?.zone === ICAL.Timezone.localTimezone) {
+      rule.until.zone = start.zone;
     }
   }
 }
@@ -301,7 +319,9 @@ export function expandEvents(icsTexts, window, { onError } = {}) {
   for (const { master, exceptions } of byUid.values()) {
     try {
       for (const vevent of [master, ...exceptions]) {
-        if (vevent) inheritStartZone(vevent);
+        if (!vevent) continue;
+        inheritStartZone(vevent);
+        completeUntil(vevent);
       }
       if (!master) {
         // Orphan overrides (the master was not returned by the time-range
@@ -317,10 +337,9 @@ export function expandEvents(icsTexts, window, { onError } = {}) {
         continue;
       }
 
-      const event = new ICAL.Event(master);
-      for (const exception of exceptions) {
-        event.relateException(exception);
-      }
+      // Without this option, ical.js relates every modified occurrence of the
+      // VCALENDAR, those of the other events included.
+      const event = new ICAL.Event(master, { exceptions });
 
       if (!event.isRecurring()) {
         if (!isCancelled(master)) {
