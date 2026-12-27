@@ -268,6 +268,66 @@ END:VEVENT`,
   ]);
 });
 
+// A daily event of 3 days, whose second occurrence has a broken override.
+for (const [name, override, expected, errorCount] of [
+  [
+    'an unreadable one is reported, its slot keeps the regular occurrence',
+    'RECURRENCE-ID:20261006T090000Z\nDTSTART:\nSUMMARY:Broken',
+    ['Daily 05T09-10', 'Daily 06T09-10', 'Daily 07T09-10'],
+    1,
+  ],
+  [
+    'an unreadable RECURRENCE-ID is reported',
+    'RECURRENCE-ID:\nDTSTART:20261006T110000Z\nSUMMARY:Broken',
+    ['Daily 05T09-10', 'Daily 06T09-10', 'Daily 07T09-10'],
+    1,
+  ],
+  [
+    'a cancelled one does not need a DTSTART',
+    'RECURRENCE-ID:20261006T090000Z\nSTATUS:CANCELLED',
+    ['Daily 05T09-10', 'Daily 07T09-10'],
+    0,
+  ],
+  [
+    'a cancelled one does not need a readable DTSTART',
+    'RECURRENCE-ID:20261006T090000Z\nDTSTART:\nSTATUS:CANCELLED',
+    ['Daily 05T09-10', 'Daily 07T09-10'],
+    0,
+  ],
+  [
+    'without DTSTART it stays in its slot',
+    'RECURRENCE-ID:20261006T090000Z\nSUMMARY:Renamed',
+    ['Daily 05T09-10', 'Renamed 06T09-10', 'Daily 07T09-10'],
+    0,
+  ],
+]) {
+  test(`modified occurrence: ${name}`, () => {
+    const errors = [];
+    const events = expandEvents(
+      [
+        ics(`BEGIN:VEVENT
+UID:daily
+DTSTART:20261005T090000Z
+DTEND:20261005T100000Z
+RRULE:FREQ=DAILY;COUNT=3
+SUMMARY:Daily
+END:VEVENT
+BEGIN:VEVENT
+UID:daily
+${override}
+END:VEVENT`),
+      ],
+      window,
+      { onError: (error) => errors.push(error) },
+    );
+    assert.deepEqual(
+      events.map((e) => `${e.summary} ${e.start.slice(8, 13)}-${e.end.slice(11, 13)}`),
+      expected,
+    );
+    assert.equal(errors.length, errorCount);
+  });
+}
+
 test('without VTIMEZONE, a RECURRENCE-ID and a DTEND in UTC are matched', () => {
   const events = expandEvents(
     [

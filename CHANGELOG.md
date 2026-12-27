@@ -29,6 +29,8 @@ the notes of the version's GitHub Release.
   longer replaces the occurrence of another event at the same time.
 - The last occurrence of a recurring event is no longer missing when the end of
   the recurrence is a date without time (`UNTIL=20261007`).
+- A modified or cancelled occurrence with a missing or unreadable start no longer
+  removes the other occurrences of its event.
 
 ## [1.1.2] - 2026-12-01
 

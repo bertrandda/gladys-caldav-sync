@@ -21,6 +21,9 @@ import ICAL from 'ical.js';
 // starts long before the window must not loop forever.
 const MAX_ITERATIONS = 20_000;
 const DAY_MS = 24 * 60 * 60 * 1000;
+// Option of ICAL.Event. Without it, ical.js relates to an event every modified
+// occurrence of the VCALENDAR, those of the other events included.
+const NO_OVERRIDE = { exceptions: [] };
 
 const pad = (n) => String(n).padStart(2, '0');
 
@@ -271,6 +274,33 @@ function isCancelled(component) {
 }
 
 /**
+ * Make a modified occurrence usable by ical.js, which needs its DTSTART.
+ * Throws when one of its dates cannot be read: found in the middle of the
+ * expansion, it would cost the event all its other occurrences.
+ * @param {ICAL.Component} override
+ * @param {ICAL.Component | null} master
+ */
+function prepareOverride(override, master) {
+  if (isCancelled(override) || !override.hasProperty('dtstart')) {
+    // The slot is all there is to know about a cancelled occurrence.
+    const [, params, type, value] = override.getFirstProperty('recurrence-id').toJSON();
+    override.removeAllProperties('dtstart');
+    override.addProperty(new ICAL.Property(['dtstart', { ...params }, type, value]));
+    if (isCancelled(override)) {
+      override.removeAllProperties('dtend');
+      override.removeAllProperties('duration');
+    } else if (master && !override.hasProperty('dtend') && !override.hasProperty('duration')) {
+      override.addPropertyWithValue('duration', new ICAL.Event(master, NO_OVERRIDE).duration);
+    }
+  }
+  inheritStartZone(override);
+  const event = new ICAL.Event(override);
+  for (const time of [event.recurrenceId, event.startDate, event.endDate]) {
+    compactStamp(time);
+  }
+}
+
+/**
  * Expand the VEVENTs of a set of iCalendar texts into the occurrences
  * overlapping the window.
  * @param {string[]} icsTexts calendar objects fetched from the server
@@ -291,14 +321,15 @@ export function expandEvents(icsTexts, window, { onError } = {}) {
       calendars.push(calendar);
       for (const vevent of calendar.getAllSubcomponents('vevent')) {
         const uid = textProperty(vevent, 'uid');
-        if (uid === '' || !vevent.hasProperty('dtstart')) {
+        const isOverride = vevent.hasProperty('recurrence-id');
+        if (uid === '' || !(isOverride || vevent.hasProperty('dtstart'))) {
           continue;
         }
         if (!byUid.has(uid)) {
           byUid.set(uid, { master: null, exceptions: [] });
         }
         const entry = byUid.get(uid);
-        if (vevent.hasProperty('recurrence-id')) {
+        if (isOverride) {
           entry.exceptions.push(vevent);
         } else {
           entry.master = vevent;
@@ -316,13 +347,21 @@ export function expandEvents(icsTexts, window, { onError } = {}) {
     }
   };
 
-  for (const { master, exceptions } of byUid.values()) {
+  for (const { master, exceptions: overrides } of byUid.values()) {
     try {
-      for (const vevent of [master, ...exceptions]) {
-        if (!vevent) continue;
-        inheritStartZone(vevent);
-        completeUntil(vevent);
+      if (master) {
+        inheritStartZone(master);
+        completeUntil(master);
       }
+      const exceptions = overrides.filter((override) => {
+        try {
+          prepareOverride(override, master);
+          return true;
+        } catch (error) {
+          onError?.(error);
+          return false;
+        }
+      });
       if (!master) {
         // Orphan overrides (the master was not returned by the time-range
         // query): each one stands as a single occurrence.
@@ -337,9 +376,7 @@ export function expandEvents(icsTexts, window, { onError } = {}) {
         continue;
       }
 
-      // Without this option, ical.js relates every modified occurrence of the
-      // VCALENDAR, those of the other events included.
-      const event = new ICAL.Event(master, { exceptions });
+      const event = new ICAL.Event(master, { exceptions }); // see NO_OVERRIDE
 
       if (!event.isRecurring()) {
         if (!isCancelled(master)) {
