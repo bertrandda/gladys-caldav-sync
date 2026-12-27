@@ -28,18 +28,40 @@ function dateString(time) {
   return `${time.year}-${pad(time.month)}-${pad(time.day)}`;
 }
 
+// One formatter per zone, reused: each Intl.DateTimeFormat holds native memory
+// the garbage collector is slow to release, and one expansion needs it
+// thousands of times. The zone names come from the calendars, so the cache is
+// bounded, and keyed in lower case (Intl ignores the case of a zone name).
+const MAX_ZONE_FORMATTERS = 100;
+const zoneFormatters = new Map();
+
+// Throws a RangeError on an unknown zone (nothing is cached then).
+function zoneFormatter(timeZone) {
+  const key = timeZone.toLowerCase();
+  let formatter = zoneFormatters.get(key);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      hourCycle: 'h23',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    });
+    if (zoneFormatters.size >= MAX_ZONE_FORMATTERS) {
+      // A Map iterates in insertion order: drop the oldest.
+      zoneFormatters.delete(zoneFormatters.keys().next().value);
+    }
+    zoneFormatters.set(key, formatter);
+  }
+  return formatter;
+}
+
 // Offset (ms) of an IANA zone at a given instant, through Intl.
 function zoneOffsetMs(timeZone, instantMs) {
-  const parts = new Intl.DateTimeFormat('en-US', {
-    timeZone,
-    hourCycle: 'h23',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-  }).formatToParts(new Date(instantMs));
+  const parts = zoneFormatter(timeZone).formatToParts(new Date(instantMs));
   const get = (type) => Number(parts.find((part) => part.type === type).value);
   const asUtc = Date.UTC(
     get('year'),
@@ -54,7 +76,7 @@ function zoneOffsetMs(timeZone, instantMs) {
 
 function isKnownIanaZone(tzid) {
   try {
-    new Intl.DateTimeFormat('en-US', { timeZone: tzid });
+    zoneFormatter(tzid);
     return true;
   } catch {
     return false;
@@ -62,39 +84,110 @@ function isKnownIanaZone(tzid) {
 }
 
 /**
- * Instant (ms) of a timed ICAL.Time. A TZID without matching VTIMEZONE (RFC
- * 7809 lets servers omit the standard ones) leaves ical.js with a floating
- * time: resolve it through the IANA database instead. A truly floating time is
- * read in the container timezone (UTC in the Docker image).
+ * An IANA zone usable by ical.js, for the TZIDs without VTIMEZONE. Handing the
+ * zone to ical.js, rather than correcting its results, lets it compare the
+ * occurrences with the UTC values of a rule (UNTIL, EXDATE, RECURRENCE-ID).
  */
-function toInstantMs(time, tzid) {
-  const floating = !time.zone || time.zone.tzid === 'floating';
-  if (floating && tzid && isKnownIanaZone(tzid)) {
-    const wallAsUtc = Date.UTC(
-      time.year,
-      time.month - 1,
-      time.day,
-      time.hour,
-      time.minute,
-      time.second,
-    );
-    // Two passes settle the offset across a DST change.
-    let instant = wallAsUtc - zoneOffsetMs(tzid, wallAsUtc);
-    instant = wallAsUtc - zoneOffsetMs(tzid, instant);
-    return instant;
+class IanaZone extends ICAL.Timezone {
+  constructor(tzid) {
+    super({ tzid });
   }
+
+  /** Offset (seconds) of a wall clock time of the zone. */
+  utcOffset({ year, month, day, hour, minute, second }) {
+    const wallAsUtc = Date.UTC(year, month - 1, day, hour, minute, second);
+    // Two passes settle the offset across a DST change.
+    const instant = wallAsUtc - zoneOffsetMs(this.tzid, wallAsUtc);
+    return zoneOffsetMs(this.tzid, instant) / 1000;
+  }
+}
+
+/** The timezone of the container, for the TZIDs nothing defines. */
+class ContainerZone extends ICAL.Timezone {
+  utcOffset({ year, month, day, hour, minute, second }) {
+    const instant = new Date(year, month - 1, day, hour, minute, second).getTime();
+    return (Date.UTC(year, month - 1, day, hour, minute, second) - instant) / 1000;
+  }
+}
+
+/** A VCALENDAR looking for the zones it does not define with `findZone`. */
+class Calendar extends ICAL.Component {
+  constructor(jCal, findZone) {
+    super(jCal);
+    this.findZone = findZone;
+  }
+
+  getTimeZoneByID(tzid) {
+    return super.getTimeZoneByID(tzid) ?? this.findZone(tzid);
+  }
+}
+
+/**
+ * Resolver of the TZIDs an object does not define (RFC 7809 lets servers omit
+ * the standard VTIMEZONEs): the IANA database, then the VTIMEZONEs of the other
+ * objects of the same calendar, then the timezone of the container, which
+ * Gladys sets (`TZ`) to its own.
+ *
+ * The definitions never go through ICAL.TimezoneService: it is shared by the
+ * whole process, and would apply them to the calendars of the other users.
+ */
+function createZoneFinder(calendars) {
+  const zones = new Map();
+  const find = (tzid) => {
+    if (isKnownIanaZone(tzid)) {
+      return new IanaZone(tzid);
+    }
+    for (const calendar of calendars) {
+      for (const component of calendar.getAllSubcomponents('vtimezone')) {
+        if (component.getFirstPropertyValue('tzid') === tzid) {
+          return new ICAL.Timezone({ component, tzid });
+        }
+      }
+    }
+    return new ContainerZone({ tzid });
+  };
+  return (tzid) => {
+    if (!zones.has(tzid)) {
+      zones.set(tzid, find(tzid));
+    }
+    return zones.get(tzid);
+  };
+}
+
+/**
+ * Some producers write the TZID on DTSTART only: the other times of the event
+ * without zone are then in the zone of DTSTART. To call before reading them.
+ */
+function inheritStartZone(vevent) {
+  const tzid = vevent.getFirstProperty('dtstart').getParameter('tzid');
+  if (!tzid) {
+    return;
+  }
+  for (const name of ['dtend', 'exdate', 'rdate']) {
+    for (const property of vevent.getAllProperties(name)) {
+      if (!property.getParameter('tzid')) {
+        property.setParameter('tzid', tzid);
+      }
+    }
+  }
+  for (const property of vevent.getAllProperties('rrule')) {
+    const { until } = property.getFirstValue();
+    if (until && !until.isDate && until.zone === ICAL.Timezone.localTimezone) {
+      until.zone = vevent.parent.getTimeZoneByID(tzid);
+    }
+  }
+}
+
+/** Instant (ms) of a timed ICAL.Time; without zone, in the container's one. */
+function toInstantMs(time) {
   return time.toJSDate().getTime();
 }
 
-function compactStamp(time, tzid) {
+function compactStamp(time) {
   if (time.isDate) {
     return `${time.year}${pad(time.month)}${pad(time.day)}`;
   }
-  return new Date(toInstantMs(time, tzid)).toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
-}
-
-function tzidOf(component, propertyName) {
-  return component.getFirstProperty(propertyName)?.getParameter('tzid') ?? null;
+  return new Date(toInstantMs(time)).toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
 }
 
 function textProperty(component, name) {
@@ -112,8 +205,6 @@ function addDays(date, days) {
  * modified occurrence) and its effective start / end.
  */
 function buildOccurrence(component, startTime, endTime, occurrence) {
-  const startTzid = tzidOf(component, 'dtstart');
-  const endTzid = tzidOf(component, 'dtend') ?? startTzid;
   const base = {
     uid: textProperty(component, 'uid'),
     occurrence,
@@ -130,8 +221,8 @@ function buildOccurrence(component, startTime, endTime, occurrence) {
     }
     return { ...base, start, end, allDay: true };
   }
-  const startMs = toInstantMs(startTime, startTzid);
-  let endMs = endTime ? toInstantMs(endTime, endTzid) : startMs;
+  const startMs = toInstantMs(startTime);
+  let endMs = endTime ? toInstantMs(endTime) : startMs;
   if (endMs < startMs) {
     endMs = startMs;
   }
@@ -174,12 +265,12 @@ export function expandEvents(icsTexts, window, { onError } = {}) {
   // Group the VEVENTs by UID across objects: a modified occurrence normally
   // sits in the same object as its master, but nothing forbids splitting them.
   const byUid = new Map();
+  const calendars = [];
+  const findZone = createZoneFinder(calendars);
   for (const text of icsTexts) {
     try {
-      const calendar = new ICAL.Component(ICAL.parse(text));
-      for (const vtimezone of calendar.getAllSubcomponents('vtimezone')) {
-        ICAL.TimezoneService.register(vtimezone);
-      }
+      const calendar = new Calendar(ICAL.parse(text), findZone);
+      calendars.push(calendar);
       for (const vevent of calendar.getAllSubcomponents('vevent')) {
         const uid = textProperty(vevent, 'uid');
         if (uid === '' || !vevent.hasProperty('dtstart')) {
@@ -209,6 +300,9 @@ export function expandEvents(icsTexts, window, { onError } = {}) {
 
   for (const { master, exceptions } of byUid.values()) {
     try {
+      for (const vevent of [master, ...exceptions]) {
+        if (vevent) inheritStartZone(vevent);
+      }
       if (!master) {
         // Orphan overrides (the master was not returned by the time-range
         // query): each one stands as a single occurrence.
@@ -217,12 +311,7 @@ export function expandEvents(icsTexts, window, { onError } = {}) {
           const event = new ICAL.Event(exception);
           const recurrenceId = exception.getFirstPropertyValue('recurrence-id');
           keep(
-            buildOccurrence(
-              exception,
-              event.startDate,
-              event.endDate,
-              compactStamp(recurrenceId, tzidOf(exception, 'recurrence-id')),
-            ),
+            buildOccurrence(exception, event.startDate, event.endDate, compactStamp(recurrenceId)),
           );
         }
         continue;
@@ -240,7 +329,6 @@ export function expandEvents(icsTexts, window, { onError } = {}) {
         continue;
       }
 
-      const masterTzid = tzidOf(master, 'dtstart');
       const iterator = event.iterator();
       const toMs = window.to.getTime();
       for (let i = 0, next = iterator.next(); next && i < MAX_ITERATIONS; i += 1) {
@@ -248,10 +336,10 @@ export function expandEvents(icsTexts, window, { onError } = {}) {
         const component = details.item.component;
         const occurrenceStartMs = details.startDate.isDate
           ? Date.parse(dateString(details.startDate))
-          : toInstantMs(details.startDate, tzidOf(component, 'dtstart'));
+          : toInstantMs(details.startDate);
         // Overrides may move an occurrence later than its slot: stop only
         // once the regular slots are past the window.
-        const slotMs = next.isDate ? Date.parse(dateString(next)) : toInstantMs(next, masterTzid);
+        const slotMs = next.isDate ? Date.parse(dateString(next)) : toInstantMs(next);
         if (slotMs >= toMs && occurrenceStartMs >= toMs) {
           break;
         }
@@ -261,7 +349,7 @@ export function expandEvents(icsTexts, window, { onError } = {}) {
               component,
               details.startDate,
               details.endDate,
-              compactStamp(details.recurrenceId, masterTzid),
+              compactStamp(details.recurrenceId),
             ),
           );
         }

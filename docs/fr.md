@@ -100,7 +100,9 @@ affiche le nombre de calendriers et d'événements synchronisés.
 - Les événements récurrents (y compris les exceptions et occurrences
   déplacées) sont développés en occurrences individuelles.
 - Les événements annulés (`STATUS:CANCELLED`) ne sont pas importés.
-- Un événement à heure « flottante » (sans fuseau horaire) est lu en UTC.
+- Un événement à heure « flottante » (sans fuseau horaire) est lu dans le
+  fuseau horaire configuré dans Gladys. Il en va de même si son fuseau porte un
+  nom non standard que le calendrier ne définit pas.
 - Limites de Gladys : 50 calendriers par utilisateur (abonnements compris),
   10 000 événements par calendrier ; les textes trop longs sont tronqués.
 - Désactiver l'intégration pour votre compte supprime de Gladys vos
