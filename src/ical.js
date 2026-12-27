@@ -285,7 +285,11 @@ function prepareOverride(override, master) {
     // The slot is all there is to know about a cancelled occurrence.
     const [, params, type, value] = override.getFirstProperty('recurrence-id').toJSON();
     override.removeAllProperties('dtstart');
-    override.addProperty(new ICAL.Property(['dtstart', { ...params }, type, value]));
+    // Without zone, it is a time of the event (a time in UTC ignores the TZID).
+    const tzid = params.tzid ?? master?.getFirstProperty('dtstart').getParameter('tzid');
+    override.addProperty(
+      new ICAL.Property(['dtstart', tzid ? { ...params, tzid } : { ...params }, type, value]),
+    );
     if (isCancelled(override)) {
       override.removeAllProperties('dtend');
       override.removeAllProperties('duration');

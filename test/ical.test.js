@@ -328,6 +328,44 @@ END:VEVENT`),
   });
 }
 
+test('a modified occurrence without DTSTART takes the zone of its event', () => {
+  for (const override of [
+    'RECURRENCE-ID:20261006T090000',
+    // The end without zone is in the one of the event too.
+    'RECURRENCE-ID:20261006T130000Z\nDTEND:20261006T100000',
+  ]) {
+    for (const definition of [[], [NEW_YORK_VTIMEZONE]]) {
+      const events = expandEvents(
+        [
+          ics(
+            ...definition,
+            `BEGIN:VEVENT
+UID:daily
+DTSTART;TZID=America/New_York:20261005T090000
+DTEND;TZID=America/New_York:20261005T100000
+RRULE:FREQ=DAILY;COUNT=2
+SUMMARY:Daily
+END:VEVENT
+BEGIN:VEVENT
+UID:daily
+${override}
+SUMMARY:Renamed
+END:VEVENT`,
+          ),
+        ],
+        window,
+      );
+      assert.deepEqual(
+        events.map((e) => [e.summary, e.start, e.end]),
+        [
+          ['Daily', '2026-10-05T13:00:00.000Z', '2026-10-05T14:00:00.000Z'],
+          ['Renamed', '2026-10-06T13:00:00.000Z', '2026-10-06T14:00:00.000Z'],
+        ],
+      );
+    }
+  }
+});
+
 test('without VTIMEZONE, a RECURRENCE-ID and a DTEND in UTC are matched', () => {
   const events = expandEvents(
     [
