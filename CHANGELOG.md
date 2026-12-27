@@ -15,6 +15,9 @@ the notes of the version's GitHub Release.
 - Memory growth, and slow synchronizations, with calendars whose events name a
   timezone without defining it (`TZID` without `VTIMEZONE`): the date formatter
   of each timezone is now created once and reused.
+- The timezone definitions of a calendar no longer apply to the other
+  calendars, where they could shift the events that name the same timezone
+  without defining it.
 
 ## [1.1.2] - 2026-12-01
 

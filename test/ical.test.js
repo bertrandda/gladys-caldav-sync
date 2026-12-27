@@ -84,6 +84,56 @@ END:VEVENT`),
   assert.equal(constructor.mock.callCount(), 1);
 });
 
+test('the formatter cache ignores the case of a zone and is bounded', (t) => {
+  const constructor = t.mock.method(Intl, 'DateTimeFormat');
+  const startIn = (tzid) =>
+    expandEvents(
+      [
+        ics(`BEGIN:VEVENT
+UID:meeting
+DTSTART;TZID="${tzid}":20261014T090000
+SUMMARY:Meeting
+END:VEVENT`),
+      ],
+      window,
+    )[0].start;
+
+  for (const tzid of ['Asia/Seoul', 'asia/seoul', 'ASIA/SEOUL']) {
+    assert.equal(startIn(tzid), '2026-10-14T00:00:00.000Z');
+  }
+  assert.equal(constructor.mock.callCount(), 1);
+
+  // 100 other zones (numeric offsets are valid ones) push the first one out.
+  for (let i = 0; i < 100; i += 1) {
+    const minutes = String(i % 60).padStart(2, '0');
+    startIn(`+0${1 + Math.floor(i / 60)}:${minutes}`);
+  }
+  assert.equal(constructor.mock.callCount(), 101);
+  assert.equal(startIn('Asia/Seoul'), '2026-10-14T00:00:00.000Z');
+  assert.equal(constructor.mock.callCount(), 102);
+});
+
+test('the VTIMEZONE of a calendar does not apply to the other calendars', () => {
+  const event = `BEGIN:VEVENT
+UID:meeting
+DTSTART;TZID=Asia/Manila:20261014T090000
+SUMMARY:Meeting
+END:VEVENT`;
+  const wrongManila = `BEGIN:VTIMEZONE
+TZID:Asia/Manila
+BEGIN:STANDARD
+DTSTART:19700101T000000
+TZOFFSETFROM:-0500
+TZOFFSETTO:-0500
+END:STANDARD
+END:VTIMEZONE`;
+  const start = (...parts) => expandEvents([ics(...parts)], window)[0].start;
+  // A calendar keeps its own definition...
+  assert.equal(start(wrongManila, event), '2026-10-14T14:00:00.000Z');
+  // ...and the next one is resolved through the IANA database.
+  assert.equal(start(event), '2026-10-14T01:00:00.000Z');
+});
+
 test('a full-day event keeps its calendar dates, end exclusive', () => {
   const [single, defaultEnd] = expandEvents(
     [

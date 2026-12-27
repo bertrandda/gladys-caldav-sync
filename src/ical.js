@@ -30,12 +30,15 @@ function dateString(time) {
 
 // One formatter per zone, reused: each Intl.DateTimeFormat holds native memory
 // the garbage collector is slow to release, and one expansion needs it
-// thousands of times.
+// thousands of times. The zone names come from the calendars, so the cache is
+// bounded, and keyed in lower case (Intl ignores the case of a zone name).
+const MAX_ZONE_FORMATTERS = 100;
 const zoneFormatters = new Map();
 
 // Throws a RangeError on an unknown zone (nothing is cached then).
 function zoneFormatter(timeZone) {
-  let formatter = zoneFormatters.get(timeZone);
+  const key = timeZone.toLowerCase();
+  let formatter = zoneFormatters.get(key);
   if (!formatter) {
     formatter = new Intl.DateTimeFormat('en-US', {
       timeZone,
@@ -47,7 +50,11 @@ function zoneFormatter(timeZone) {
       minute: '2-digit',
       second: '2-digit',
     });
-    zoneFormatters.set(timeZone, formatter);
+    if (zoneFormatters.size >= MAX_ZONE_FORMATTERS) {
+      // A Map iterates in insertion order: drop the oldest.
+      zoneFormatters.delete(zoneFormatters.keys().next().value);
+    }
+    zoneFormatters.set(key, formatter);
   }
   return formatter;
 }
@@ -191,10 +198,10 @@ export function expandEvents(icsTexts, window, { onError } = {}) {
   const byUid = new Map();
   for (const text of icsTexts) {
     try {
+      // ical.js finds the VTIMEZONEs inside the calendar by itself. Never
+      // register them in ICAL.TimezoneService: it is shared by the whole
+      // process, and would apply them to the calendars of the other users.
       const calendar = new ICAL.Component(ICAL.parse(text));
-      for (const vtimezone of calendar.getAllSubcomponents('vtimezone')) {
-        ICAL.TimezoneService.register(vtimezone);
-      }
       for (const vevent of calendar.getAllSubcomponents('vevent')) {
         const uid = textProperty(vevent, 'uid');
         if (uid === '' || !vevent.hasProperty('dtstart')) {
