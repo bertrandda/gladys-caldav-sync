@@ -21,6 +21,9 @@ import ICAL from 'ical.js';
 // starts long before the window must not loop forever.
 const MAX_ITERATIONS = 20_000;
 const DAY_MS = 24 * 60 * 60 * 1000;
+// Option of ICAL.Event. Without it, ical.js relates to an event every modified
+// occurrence of the VCALENDAR, those of the other events included.
+const NO_OVERRIDE = { exceptions: [] };
 
 const pad = (n) => String(n).padStart(2, '0');
 
@@ -170,10 +173,28 @@ function inheritStartZone(vevent) {
       }
     }
   }
+}
+
+/**
+ * Give the UNTIL of a timed event what it may lack compared with DTSTART, a
+ * time or a zone: ical.js compares it as is with every occurrence.
+ */
+function completeUntil(vevent) {
+  const start = vevent.getFirstPropertyValue('dtstart');
+  if (start.isDate) {
+    return;
+  }
   for (const property of vevent.getAllProperties('rrule')) {
-    const { until } = property.getFirstValue();
-    if (until && !until.isDate && until.zone === ICAL.Timezone.localTimezone) {
-      until.zone = vevent.parent.getTimeZoneByID(tzid);
+    const rule = property.getFirstValue();
+    if (rule.until?.isDate) {
+      // Midnight for ical.js, which would drop the occurrence of the last day.
+      const { year, month, day } = rule.until;
+      rule.until = new ICAL.Time(
+        { year, month, day, hour: 23, minute: 59, second: 59 },
+        start.zone,
+      );
+    } else if (rule.until?.zone === ICAL.Timezone.localTimezone) {
+      rule.until.zone = start.zone;
     }
   }
 }
@@ -253,6 +274,37 @@ function isCancelled(component) {
 }
 
 /**
+ * Make a modified occurrence usable by ical.js, which needs its DTSTART.
+ * Throws when one of its dates cannot be read: found in the middle of the
+ * expansion, it would cost the event all its other occurrences.
+ * @param {ICAL.Component} override
+ * @param {ICAL.Component | null} master
+ */
+function prepareOverride(override, master) {
+  if (isCancelled(override) || !override.hasProperty('dtstart')) {
+    // The slot is all there is to know about a cancelled occurrence.
+    const [, params, type, value] = override.getFirstProperty('recurrence-id').toJSON();
+    override.removeAllProperties('dtstart');
+    // Without zone, it is a time of the event (a time in UTC ignores the TZID).
+    const tzid = params.tzid ?? master?.getFirstProperty('dtstart').getParameter('tzid');
+    override.addProperty(
+      new ICAL.Property(['dtstart', tzid ? { ...params, tzid } : { ...params }, type, value]),
+    );
+    if (isCancelled(override)) {
+      override.removeAllProperties('dtend');
+      override.removeAllProperties('duration');
+    } else if (master && !override.hasProperty('dtend') && !override.hasProperty('duration')) {
+      override.addPropertyWithValue('duration', new ICAL.Event(master, NO_OVERRIDE).duration);
+    }
+  }
+  inheritStartZone(override);
+  const event = new ICAL.Event(override);
+  for (const time of [event.recurrenceId, event.startDate, event.endDate]) {
+    compactStamp(time);
+  }
+}
+
+/**
  * Expand the VEVENTs of a set of iCalendar texts into the occurrences
  * overlapping the window.
  * @param {string[]} icsTexts calendar objects fetched from the server
@@ -273,14 +325,15 @@ export function expandEvents(icsTexts, window, { onError } = {}) {
       calendars.push(calendar);
       for (const vevent of calendar.getAllSubcomponents('vevent')) {
         const uid = textProperty(vevent, 'uid');
-        if (uid === '' || !vevent.hasProperty('dtstart')) {
+        const isOverride = vevent.hasProperty('recurrence-id');
+        if (uid === '' || !(isOverride || vevent.hasProperty('dtstart'))) {
           continue;
         }
         if (!byUid.has(uid)) {
           byUid.set(uid, { master: null, exceptions: [] });
         }
         const entry = byUid.get(uid);
-        if (vevent.hasProperty('recurrence-id')) {
+        if (isOverride) {
           entry.exceptions.push(vevent);
         } else {
           entry.master = vevent;
@@ -298,11 +351,21 @@ export function expandEvents(icsTexts, window, { onError } = {}) {
     }
   };
 
-  for (const { master, exceptions } of byUid.values()) {
+  for (const { master, exceptions: overrides } of byUid.values()) {
     try {
-      for (const vevent of [master, ...exceptions]) {
-        if (vevent) inheritStartZone(vevent);
+      if (master) {
+        inheritStartZone(master);
+        completeUntil(master);
       }
+      const exceptions = overrides.filter((override) => {
+        try {
+          prepareOverride(override, master);
+          return true;
+        } catch (error) {
+          onError?.(error);
+          return false;
+        }
+      });
       if (!master) {
         // Orphan overrides (the master was not returned by the time-range
         // query): each one stands as a single occurrence.
@@ -317,10 +380,7 @@ export function expandEvents(icsTexts, window, { onError } = {}) {
         continue;
       }
 
-      const event = new ICAL.Event(master);
-      for (const exception of exceptions) {
-        event.relateException(exception);
-      }
+      const event = new ICAL.Event(master, { exceptions }); // see NO_OVERRIDE
 
       if (!event.isRecurring()) {
         if (!isCancelled(master)) {
