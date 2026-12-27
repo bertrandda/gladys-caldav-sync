@@ -28,18 +28,33 @@ function dateString(time) {
   return `${time.year}-${pad(time.month)}-${pad(time.day)}`;
 }
 
+// One formatter per zone, reused: each Intl.DateTimeFormat holds native memory
+// the garbage collector is slow to release, and one expansion needs it
+// thousands of times.
+const zoneFormatters = new Map();
+
+// Throws a RangeError on an unknown zone (nothing is cached then).
+function zoneFormatter(timeZone) {
+  let formatter = zoneFormatters.get(timeZone);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      hourCycle: 'h23',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    });
+    zoneFormatters.set(timeZone, formatter);
+  }
+  return formatter;
+}
+
 // Offset (ms) of an IANA zone at a given instant, through Intl.
 function zoneOffsetMs(timeZone, instantMs) {
-  const parts = new Intl.DateTimeFormat('en-US', {
-    timeZone,
-    hourCycle: 'h23',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-  }).formatToParts(new Date(instantMs));
+  const parts = zoneFormatter(timeZone).formatToParts(new Date(instantMs));
   const get = (type) => Number(parts.find((part) => part.type === type).value);
   const asUtc = Date.UTC(
     get('year'),
@@ -54,7 +69,7 @@ function zoneOffsetMs(timeZone, instantMs) {
 
 function isKnownIanaZone(tzid) {
   try {
-    new Intl.DateTimeFormat('en-US', { timeZone: tzid });
+    zoneFormatter(tzid);
     return true;
   } catch {
     return false;

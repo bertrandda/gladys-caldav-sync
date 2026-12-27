@@ -10,6 +10,12 @@ the notes of the version's GitHub Release.
 
 ## [Unreleased]
 
+### Fixed
+
+- Memory growth, and slow synchronizations, with calendars whose events name a
+  timezone without defining it (`TZID` without `VTIMEZONE`): the date formatter
+  of each timezone is now created once and reused.
+
 ## [1.1.2] - 2026-12-01
 
 ### Changed

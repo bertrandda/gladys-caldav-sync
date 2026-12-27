@@ -62,6 +62,28 @@ END:VEVENT`),
   assert.equal(winter.start, '2026-12-10T14:00:00.000Z');
 });
 
+test('the date formatter of a zone is created once, not per occurrence', (t) => {
+  const constructor = t.mock.method(Intl, 'DateTimeFormat');
+  const expand = () =>
+    expandEvents(
+      [
+        ics(`BEGIN:VEVENT
+UID:daily
+DTSTART;TZID=Asia/Tokyo:20260901T090000
+DTEND;TZID=Asia/Tokyo:20260901T093000
+RRULE:FREQ=DAILY
+SUMMARY:Daily
+END:VEVENT`),
+      ],
+      window,
+    );
+  const events = expand();
+  assert.ok(events.length > 90);
+  assert.equal(events[0].start, '2026-09-29T00:00:00.000Z');
+  assert.deepEqual(expand(), events);
+  assert.equal(constructor.mock.callCount(), 1);
+});
+
 test('a full-day event keeps its calendar dates, end exclusive', () => {
   const [single, defaultEnd] = expandEvents(
     [
