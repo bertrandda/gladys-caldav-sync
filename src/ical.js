@@ -86,8 +86,9 @@ function isKnownIanaZone(tzid) {
 /**
  * Instant (ms) of a timed ICAL.Time. A TZID without matching VTIMEZONE (RFC
  * 7809 lets servers omit the standard ones) leaves ical.js with a floating
- * time: resolve it through the IANA database instead. A truly floating time is
- * read in the container timezone (UTC in the Docker image).
+ * time: resolve it through the IANA database instead. A truly floating time,
+ * or an unknown TZID, is read in the container timezone: Gladys sets `TZ` to
+ * its own configured timezone.
  */
 function toInstantMs(time, tzid) {
   const floating = !time.zone || time.zone.tzid === 'floating';

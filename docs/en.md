@@ -93,7 +93,9 @@ calendars and events were synced.
 - Recurring events (exceptions and moved occurrences included) are expanded
   into individual occurrences.
 - Cancelled events (`STATUS:CANCELLED`) are not imported.
-- A "floating" time event (without time zone) is read as UTC.
+- A "floating" time event (without time zone) is read in the time zone
+  configured in Gladys. So is an event whose time zone has a non-standard name
+  that the calendar does not define.
 - Gladys limits: 50 calendars per user (subscriptions included), 10,000
   events per calendar; texts too long are truncated.
 - Disabling the integration for your account deletes your synced calendars
