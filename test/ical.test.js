@@ -3,6 +3,22 @@ import assert from 'node:assert/strict';
 import { expandEvents } from '../src/ical.js';
 import { PARIS_VTIMEZONE, ics } from './helpers.js';
 
+const NEW_YORK_VTIMEZONE = `BEGIN:VTIMEZONE
+TZID:America/New_York
+BEGIN:DAYLIGHT
+DTSTART:20070311T020000
+RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=2SU
+TZOFFSETFROM:-0500
+TZOFFSETTO:-0400
+END:DAYLIGHT
+BEGIN:STANDARD
+DTSTART:20071104T020000
+RRULE:FREQ=YEARLY;BYMONTH=11;BYDAY=1SU
+TZOFFSETFROM:-0400
+TZOFFSETTO:-0500
+END:STANDARD
+END:VTIMEZONE`;
+
 const window = {
   from: new Date('2026-09-28T12:00:00Z'),
   to: new Date('2027-01-01T12:00:00Z'),
@@ -132,6 +148,81 @@ END:VTIMEZONE`;
   assert.equal(start(wrongManila, event), '2026-10-14T14:00:00.000Z');
   // ...and the next one is resolved through the IANA database.
   assert.equal(start(event), '2026-10-14T01:00:00.000Z');
+});
+
+// The same event must expand the same way whether the server sends the
+// VTIMEZONE or omits it (RFC 7809). East and west of UTC: a time wrongly read
+// as UTC ends the recurrence too early on one side only.
+for (const [name, lines, days] of [
+  ['UNTIL in UTC', 'RRULE:FREQ=DAILY;UNTIL=20261007T{utc}0000Z', [5, 6, 7]],
+  ['UNTIL without zone', 'RRULE:FREQ=DAILY;UNTIL=20261007T090000', [5, 6, 7]],
+  ['EXDATE in UTC', 'RRULE:FREQ=DAILY;COUNT=3\nEXDATE:20261006T{utc}0000Z', [5, 7]],
+  ['EXDATE without zone', 'RRULE:FREQ=DAILY;COUNT=3\nEXDATE:20261006T090000', [5, 7]],
+]) {
+  test(`a recurring event with an ${name}, with or without VTIMEZONE`, () => {
+    for (const [zone, vtimezone, utc] of [
+      ['Europe/Paris', PARIS_VTIMEZONE, '07'],
+      ['America/New_York', NEW_YORK_VTIMEZONE, '13'],
+    ]) {
+      const event = `BEGIN:VEVENT
+UID:daily
+DTSTART;TZID=${zone}:20261005T090000
+${lines.replace('{utc}', utc)}
+SUMMARY:Daily
+END:VEVENT`;
+      const starts = (...parts) => expandEvents([ics(...parts)], window).map((e) => e.start);
+      const expected = days.map((day) => `2026-10-0${day}T${utc}:00:00.000Z`);
+      assert.deepEqual(starts(event), expected, `${zone} without VTIMEZONE`);
+      assert.deepEqual(starts(vtimezone, event), expected, `${zone} with VTIMEZONE`);
+    }
+  });
+}
+
+test('without VTIMEZONE, a RECURRENCE-ID and a DTEND in UTC are matched', () => {
+  const events = expandEvents(
+    [
+      ics(`BEGIN:VEVENT
+UID:daily
+DTSTART;TZID=America/New_York:20261005T090000
+DTEND:20261005T140000Z
+RRULE:FREQ=DAILY;COUNT=2
+SUMMARY:Daily
+END:VEVENT
+BEGIN:VEVENT
+UID:daily
+RECURRENCE-ID:20261006T130000Z
+DTSTART;TZID=America/New_York:20261006T110000
+DTEND;TZID=America/New_York:20261006T120000
+SUMMARY:Moved
+END:VEVENT`),
+    ],
+    window,
+  );
+  assert.deepEqual(
+    events.map((e) => [e.occurrence, e.summary, e.start, e.end]),
+    [
+      ['20261005T130000Z', 'Daily', '2026-10-05T13:00:00.000Z', '2026-10-05T14:00:00.000Z'],
+      ['20261006T130000Z', 'Moved', '2026-10-06T15:00:00.000Z', '2026-10-06T16:00:00.000Z'],
+    ],
+  );
+});
+
+test('a non-IANA TZID is looked for in the other objects of the calendar', () => {
+  const event = (uid) => `BEGIN:VEVENT
+UID:${uid}
+DTSTART;TZID=Romance Standard Time:20261014T090000
+SUMMARY:Meeting
+END:VEVENT`;
+  const definition = PARIS_VTIMEZONE.replace('Europe/Paris', 'Romance Standard Time');
+  const events = expandEvents([ics(event('a')), ics(definition, event('b'))], window);
+  assert.deepEqual(
+    events.map((e) => e.start),
+    ['2026-10-14T07:00:00.000Z', '2026-10-14T07:00:00.000Z'],
+  );
+
+  // Defined nowhere in the calendar: read in the timezone of the container.
+  const [undefinedZone] = expandEvents([ics(event('a'))], window);
+  assert.equal(undefinedZone.start, new Date(2026, 9, 14, 9).toISOString());
 });
 
 test('a full-day event keeps its calendar dates, end exclusive', () => {

@@ -18,6 +18,11 @@ the notes of the version's GitHub Release.
 - The timezone definitions of a calendar no longer apply to the other
   calendars, where they could shift the events that name the same timezone
   without defining it.
+- Recurring events whose timezone is not defined next to them no longer lose
+  their last occurrence, nor keep deleted or moved ones, when the server writes
+  the end of the recurrence (`UNTIL`), the exclusions (`EXDATE`) or the modified
+  occurrences (`RECURRENCE-ID`) in UTC. An end or an exclusion written without
+  timezone is read in the one of the event.
 - The documentation says that an event without time zone is read in the time
   zone configured in Gladys, not in UTC.
 
