@@ -181,7 +181,8 @@ export async function syncAccount(gladys, account, { client, config, now, cache,
       }
       const occurrences = expandEvents(icsTexts, window, {
         // A feed holds all the events of its calendar: publishing nothing when
-        // it is unreadable (cut short…) would delete them from Gladys.
+        // it is unreadable (cut short, no readable event…) would delete them
+        // from Gladys.
         strict: calendar.subscription === true,
         onError: (error) =>
           logger.warn(

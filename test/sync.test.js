@@ -409,9 +409,14 @@ test('an unreadable feed is an error and keeps the events of the last reading', 
   const names = () => gladys.fake.calendarEvents.map((e) => e.name).sort();
   assert.deepEqual(names(), ['Armistice', 'Christmas']);
 
-  // Cut short in the middle of an event, then right after one.
-  for (const cut of [complete.indexOf('SUMMARY:Christmas'), complete.indexOf('END:VCALENDAR')]) {
-    subscription.feed = complete.slice(0, cut);
+  for (const unreadable of [
+    // Cut short in the middle of an event, then right after one.
+    complete.slice(0, complete.indexOf('SUMMARY:Christmas')),
+    complete.slice(0, complete.indexOf('END:VCALENDAR')),
+    // The feed parses, but none of its events can be read.
+    complete.replaceAll(';VALUE=DATE', ''),
+  ]) {
+    subscription.feed = unreadable;
     const summary = await run(gladys, caldav, john, cache);
     assert.equal(summary.errors.length, 1);
     assert.match(summary.errors[0], /^Holidays: unreadable iCalendar object/);

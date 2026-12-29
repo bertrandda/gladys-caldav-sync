@@ -305,6 +305,29 @@ function prepareOverride(override, master) {
 }
 
 /**
+ * Parse an iCalendar text into the jCal of each VCALENDAR it holds: a feed may
+ * chain several of them (RFC 5545 §3.4). Throws on anything else, which would
+ * otherwise read as a calendar without events.
+ * @param {string} text
+ * @returns {Array<Array>}
+ */
+function parseCalendars(text) {
+  // Two things some producers write and ical.js does not know: a byte order
+  // mark first, and CR CR LF line endings (the CR would end up in the names).
+  let clean = text.replace(/^\uFEFF/, '');
+  if (clean.includes('\r\r\n')) {
+    clean = clean.replace(/\r+\n/g, '\r\n');
+  }
+  // One component comes alone, several come in an array.
+  const parsed = ICAL.parse(clean);
+  const roots = Array.isArray(parsed[0]) ? parsed : [parsed];
+  if (roots.some(([name]) => name !== 'vcalendar')) {
+    throw new Error('not a VCALENDAR');
+  }
+  return roots;
+}
+
+/**
  * Expand the VEVENTs of a set of iCalendar texts into the occurrences
  * overlapping the window.
  * @param {string[]} icsTexts calendar objects fetched from the server
@@ -312,8 +335,8 @@ function prepareOverride(override, master) {
  * @param {object} [options]
  * @param {(error: Error) => void} [options.onError] called for every object or
  *   event that cannot be read (the others are still returned)
- * @param {boolean} [options.strict] throw on an object that cannot be parsed,
- *   instead of leaving out all its events
+ * @param {boolean} [options.strict] throw when an object cannot be parsed or
+ *   when none of the events can be read, instead of returning nothing for them
  * @returns {Array<object>} occurrences, see the header of this file
  */
 export function expandEvents(icsTexts, window, { onError, strict = false } = {}) {
@@ -322,12 +345,13 @@ export function expandEvents(icsTexts, window, { onError, strict = false } = {})
   const byUid = new Map();
   const calendars = [];
   const findZone = createZoneFinder(calendars);
+  let found = 0; // VEVENTs of the texts
   for (const text of icsTexts) {
     try {
-      // ical.js does not know the byte order mark some producers write first.
-      const calendar = new Calendar(ICAL.parse(text.replace(/^\uFEFF/, '')), findZone);
-      calendars.push(calendar);
-      for (const vevent of calendar.getAllSubcomponents('vevent')) {
+      const parsed = parseCalendars(text).map((jCal) => new Calendar(jCal, findZone));
+      calendars.push(...parsed);
+      for (const vevent of parsed.flatMap((calendar) => calendar.getAllSubcomponents('vevent'))) {
+        found += 1;
         const uid = textProperty(vevent, 'uid');
         const isOverride = vevent.hasProperty('recurrence-id');
         if (uid === '' || !(isOverride || vevent.hasProperty('dtstart'))) {
@@ -358,6 +382,7 @@ export function expandEvents(icsTexts, window, { onError, strict = false } = {})
     }
   };
 
+  let read = 0; // events (UID) expanded without error, in the window or not
   for (const { master, exceptions: overrides } of byUid.values()) {
     try {
       if (master) {
@@ -384,6 +409,7 @@ export function expandEvents(icsTexts, window, { onError, strict = false } = {})
             buildOccurrence(exception, event.startDate, event.endDate, compactStamp(recurrenceId)),
           );
         }
+        read += exceptions.length > 0 ? 1 : 0;
         continue;
       }
 
@@ -393,6 +419,7 @@ export function expandEvents(icsTexts, window, { onError, strict = false } = {})
         if (!isCancelled(master)) {
           keep(buildOccurrence(master, event.startDate, event.endDate, null));
         }
+        read += 1;
         continue;
       }
 
@@ -422,9 +449,13 @@ export function expandEvents(icsTexts, window, { onError, strict = false } = {})
         }
         next = iterator.next();
       }
+      read += 1;
     } catch (error) {
       onError?.(error);
     }
+  }
+  if (strict && found > 0 && read === 0) {
+    throw new Error(`unreadable iCalendar object: none of its ${found} event(s) could be read`);
   }
 
   occurrences.sort((a, b) => Date.parse(a.start) - Date.parse(b.start));

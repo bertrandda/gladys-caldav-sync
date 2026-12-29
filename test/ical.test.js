@@ -602,11 +602,29 @@ test('in strict mode, an unreadable object throws instead of being left out', ()
   assert.equal(errors.length, 1);
 });
 
-test('a byte order mark before the calendar is ignored', () => {
-  const text = `\uFEFF${ics(vevent('bom', '20261010T100000Z', '20261010T110000Z'))}`;
-  const events = expandEvents([text], window, { strict: true });
-  assert.deepEqual(
-    events.map((e) => e.uid),
-    ['bom'],
+test('in strict mode, a text without any readable event throws', () => {
+  const read = (...components) => expandEvents([ics(...components)], window, { strict: true });
+  const broken = (uid) => `BEGIN:VEVENT\nUID:${uid}\nDTSTART:20261020\nEND:VEVENT`;
+  assert.throws(() => read(broken('a'), broken('b')), /none of its 2 event\(s\) could be read/);
+  assert.throws(() => read('BEGIN:VEVENT\nDTSTART:20261020T100000Z\nEND:VEVENT'), /none of its 1/);
+  assert.throws(
+    () => read('BEGIN:VEVENT\nUID:c\nRECURRENCE-ID:never\nEND:VEVENT'),
+    /none of its 1/,
   );
+  // No event at all, or none in the window, is a valid calendar.
+  assert.deepEqual(read(), []);
+  assert.deepEqual(read(vevent('old', '20200101T100000Z', '20200101T110000Z')), []);
+  assert.deepEqual(read(broken('a'), vevent('old', '20200101T100000Z', '20200101T110000Z')), []);
+});
+
+test('the feeds ical.js does not read as they are', () => {
+  const calendar = (uid) => ics(vevent(uid, '20261010T100000Z', '20261010T110000Z'));
+  const uids = (text) => expandEvents([text], window, { strict: true }).map((e) => e.uid);
+  assert.deepEqual(uids(`\uFEFF${calendar('bom')}`), ['bom']);
+  assert.deepEqual(uids(calendar('cr').replaceAll('\r\n', '\r\r\n')), ['cr']);
+  // Several VCALENDARs in a row.
+  assert.deepEqual(uids(['a', 'b'].map(calendar).join('\r\n')), ['a', 'b']);
+  assert.deepEqual(uids(['a', 'b', 'c'].map(calendar).join('\r\n')), ['a', 'b', 'c']);
+  // Not a calendar: an error, not a calendar without events.
+  assert.throws(() => uids(vevent('alone', '20261010T100000Z', '20261010T110000Z')), /VCALENDAR/);
 });

@@ -37,9 +37,10 @@ the notes of the version's GitHub Release.
 - An event whose URL starts with a capital letter (`Https://…`, as phone
   keyboards write it) no longer prevents the synchronization of its whole
   calendar.
-- A webcal subscription whose feed is cut short or unreadable is now reported in
-  error and keeps its events in Gladys, instead of silently losing them all. A
-  feed starting with a byte order mark is now read.
+- A webcal subscription whose feed is cut short, or has no readable event, is now
+  reported in error and keeps its events in Gladys, instead of silently losing
+  them all. The feeds holding several calendars in a row, starting with a byte
+  order mark or with doubled carriage returns are now read.
 - Replacing a calendar when 50 are already synced, or switching to an account
   that exceeds 50 calendars with the previous one, no longer blocks the
   synchronization.
