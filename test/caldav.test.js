@@ -38,14 +38,18 @@ const okResponse = (href, props) =>
   `<d:response><d:href>${href}</d:href><d:propstat><d:prop>${props}</d:prop>` +
   '<d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>';
 
+// Object of a server without ETags: that property alone is a 404 (RFC 4918).
+const responseWithoutEtag = (href, props) =>
+  `<d:response><d:href>${href}</d:href>` +
+  (props &&
+    `<d:propstat><d:prop>${props}</d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat>`) +
+  '<d:propstat><d:prop><d:getetag/></d:prop>' +
+  '<d:status>HTTP/1.1 404 Not Found</d:status></d:propstat></d:response>';
+
 const notFound = (href) =>
   `<d:response><d:href>${href}</d:href><d:status>HTTP/1.1 404 Not Found</d:status></d:response>`;
 
-const objectResponse = (href, text) =>
-  okResponse(
-    href,
-    `<d:getetag>"1"</d:getetag><c:calendar-data>${escapeXml(text)}</c:calendar-data>`,
-  );
+const calendarData = (text) => `<c:calendar-data>${escapeXml(text)}</c:calendar-data>`;
 
 /**
  * @param {object} options
@@ -54,6 +58,8 @@ const objectResponse = (href, text) =>
  *   answered 404 by the multiget (the Google behaviour)
  * @param {boolean} [options.listCollection] the calendar-query also lists the
  *   calendar collection itself
+ * @param {boolean} [options.etags] false: the objects have no ETag (the
+ *   Nextcloud behaviour for the calendars its apps generate)
  * @param {number} [options.dataQueryStatus] HTTP status of the calendar-query
  *   asking for the data
  * @param {Record<string, Response | Error>} [options.feeds] answers of the
@@ -66,11 +72,17 @@ function fakeServer({
   objects,
   missing = [],
   listCollection = false,
+  etags = true,
   dataQueryStatus = 207,
   feeds = {},
   auth,
 }) {
   const requests = [];
+  const object = (href, props) =>
+    etags
+      ? okResponse(href, `<d:getetag>"1"</d:getetag>${props}`)
+      : responseWithoutEtag(href, props);
+  const objectResponse = (href, text) => object(href, calendarData(text));
   const xml = (body, status = 207) =>
     new Response(body, { status, headers: { 'content-type': 'application/xml; charset=utf-8' } });
 
@@ -166,10 +178,13 @@ function fakeServer({
     }
     if (method === 'REPORT' && body.includes('calendar-query')) {
       const hrefs = [...Object.keys(objects), ...missing];
+      const props = body.includes('getcontenttype')
+        ? '<d:getcontenttype>text/calendar</d:getcontenttype>'
+        : '';
       return xml(
         multistatus([
           ...(listCollection ? [okResponse(CALENDAR, '<d:getetag>"c"</d:getetag>')] : []),
-          ...hrefs.map((href) => okResponse(href, '<d:getetag>"1"</d:getetag>')),
+          ...hrefs.map((href) => object(href, props)),
         ]),
       );
     }
@@ -213,6 +228,20 @@ test('never multigets the calendar collection itself', async () => {
   assert.equal(texts.length, 2);
   const multiget = server.requests.find((request) => request.body.includes('calendar-multiget'));
   assert.ok(!multiget.body.includes(`<d:href>${CALENDAR}</d:href>`));
+});
+
+test('objects without ETag (Nextcloud app calendars) are no missing objects', async () => {
+  const server = fakeServer({ objects: OBJECTS, etags: false });
+  const { client, calendar } = await connect(server);
+  const texts = await client.fetchObjects(calendar, WINDOW);
+  assert.deepEqual(texts.sort(), Object.values(OBJECTS).sort());
+  // Listed then read, without the fallback calendar-query.
+  const reports = server.requests.filter((request) => request.method === 'REPORT');
+  assert.deepEqual(
+    reports.map((request) => /<c:(calendar-(?:query|multiget))/.exec(request.body)[1]),
+    ['calendar-query', 'calendar-multiget'],
+  );
+  assert.match(reports[0].body, /time-range start="20261001T120000Z" end="20261201T120000Z"/);
 });
 
 test('an object the multiget answers 404 for no longer fails the calendar', async () => {
