@@ -60,6 +60,9 @@ interrupteurs.
   joignable depuis votre Gladys. Il est lu sans vos identifiants CalDAV.
 - Un flux est lu à chaque synchronisation, mais n'est écrit dans Gladys que
   si son contenu a changé.
+- Un flux en erreur (injoignable, incomplet, illisible ou trop gros) garde dans
+  Gladys les événements de sa dernière lecture réussie. Un flux peut faire
+  10 Mo et 150 000 lignes au plus, soit environ 15 000 événements.
 - Un abonnement qui n'existe que dans une application (un calendrier abonné
   seulement dans Thunderbird ou sur un téléphone) n'est pas sur le serveur :
   l'intégration ne peut pas le voir.
@@ -133,6 +136,10 @@ les plus fréquentes :
   calendrier abonné dont l'adresse ne fonctionne plus : vérifiez-la dans votre
   application de calendrier. L'erreur ne cite que l'hôte du flux, son adresse
   complète pouvant contenir une clé privée.
+- **« unreadable iCalendar object »** ou **« feed larger than … »** / **« feed
+  longer than … »** — un calendrier abonné dont le contenu est incomplet ou
+  invalide, ou trop gros pour l'intégration : signalez-le à celui qui le publie,
+  ou abonnez-vous à un flux plus court.
 
 L'administrateur trouve le détail des erreurs dans les logs de l'intégration
 (page de l’intégration, onglet de supervision). Les mots de passe n'y

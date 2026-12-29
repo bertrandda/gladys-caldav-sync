@@ -397,6 +397,33 @@ test('a failing feed does not stop the other calendars', async () => {
   assert.equal(gladys.fake.calendarEvents.length, 1);
 });
 
+test('an unreadable feed is an error and keeps the events of the last reading', async () => {
+  const subscription = holidays(
+    FULL_DAY('armistice', '20261111', 'Armistice'),
+    FULL_DAY('christmas', '20261225', 'Christmas'),
+  );
+  const complete = subscription.feed;
+  const { gladys, caldav, john } = setup([], [subscription]);
+  const cache = { ctags: new Map() };
+  await run(gladys, caldav, john, cache);
+  const names = () => gladys.fake.calendarEvents.map((e) => e.name).sort();
+  assert.deepEqual(names(), ['Armistice', 'Christmas']);
+
+  // Cut short in the middle of an event, then right after one.
+  for (const cut of [complete.indexOf('SUMMARY:Christmas'), complete.indexOf('END:VCALENDAR')]) {
+    subscription.feed = complete.slice(0, cut);
+    const summary = await run(gladys, caldav, john, cache);
+    assert.equal(summary.errors.length, 1);
+    assert.match(summary.errors[0], /^Holidays: unreadable iCalendar object/);
+    assert.deepEqual(names(), ['Armistice', 'Christmas']);
+  }
+
+  // Readable again: the next pass publishes it.
+  subscription.feed = ics(FULL_DAY('easter', '20270329', 'Easter'));
+  assert.deepEqual((await run(gladys, caldav, john, cache)).errors, []);
+  assert.deepEqual(names(), ['Easter']);
+});
+
 test('a subscription switched off is skipped, one removed is deleted', async () => {
   const subscriptions = [holidays(FULL_DAY('armistice', '20261111', 'Armistice'))];
   const { gladys, caldav, john } = setup([], subscriptions);

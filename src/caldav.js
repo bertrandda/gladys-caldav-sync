@@ -40,8 +40,14 @@ const MAX_HREFS_LOGGED = 5;
 // queue of every other user.
 const REQUEST_TIMEOUT_MS = 30_000;
 
-// Biggest webcal feed read: a whole feed is held in memory and parsed at once.
-const MAX_FEED_BYTES = 20 * 1024 * 1024;
+// Biggest webcal feed read. A whole feed is held in memory and parsed at once,
+// in the 256 MB Gladys gives the container: beyond, the container is killed and
+// restarted in a loop, and no user is synced any more. Once parsed, a feed
+// weighs about 0.7 KB per content line however long the line is, hence two
+// bounds: the bytes alone would let in too many events, or refuse a few events
+// with long descriptions.
+const MAX_FEED_BYTES = 10 * 1024 * 1024;
+const MAX_FEED_LINES = 150_000;
 
 function fetchWithTimeout(input, init = {}) {
   const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
@@ -120,6 +126,19 @@ async function readText(response, maxBytes) {
     chunks.push(chunk);
   }
   return Buffer.concat(chunks).toString('utf8');
+}
+
+// Content lines of an iCalendar text: a line starting with a space or a tab
+// continues the previous one.
+function countContentLines(text) {
+  let lines = 0;
+  for (let i = text.indexOf('\n'); i !== -1; i = text.indexOf('\n', i + 1)) {
+    const next = text[i + 1];
+    if (next !== ' ' && next !== '\t') {
+      lines += 1;
+    }
+  }
+  return lines;
 }
 
 /**
@@ -407,6 +426,9 @@ export async function createCalDavClient(account, { fetch: fetchImpl } = {}) {
       });
       if (!text.includes('BEGIN:VCALENDAR')) {
         throw new Error(`feed ${url.host}: not an iCalendar feed`);
+      }
+      if (countContentLines(text) > MAX_FEED_LINES) {
+        throw new Error(`feed ${url.host}: feed longer than ${MAX_FEED_LINES} lines`);
       }
       const version = createHash('sha256').update(text).digest('hex');
       logger.debug(`"${subscription.name}": feed read, ${text.length} characters`);

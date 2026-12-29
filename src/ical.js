@@ -309,11 +309,14 @@ function prepareOverride(override, master) {
  * overlapping the window.
  * @param {string[]} icsTexts calendar objects fetched from the server
  * @param {{ from: Date, to: Date }} window
- * @param {{ onError?: (error: Error) => void }} [options] called for every
- *   object that cannot be parsed (the others are still returned)
+ * @param {object} [options]
+ * @param {(error: Error) => void} [options.onError] called for every object or
+ *   event that cannot be read (the others are still returned)
+ * @param {boolean} [options.strict] throw on an object that cannot be parsed,
+ *   instead of leaving out all its events
  * @returns {Array<object>} occurrences, see the header of this file
  */
-export function expandEvents(icsTexts, window, { onError } = {}) {
+export function expandEvents(icsTexts, window, { onError, strict = false } = {}) {
   // Group the VEVENTs by UID across objects: a modified occurrence normally
   // sits in the same object as its master, but nothing forbids splitting them.
   const byUid = new Map();
@@ -321,7 +324,8 @@ export function expandEvents(icsTexts, window, { onError } = {}) {
   const findZone = createZoneFinder(calendars);
   for (const text of icsTexts) {
     try {
-      const calendar = new Calendar(ICAL.parse(text), findZone);
+      // ical.js does not know the byte order mark some producers write first.
+      const calendar = new Calendar(ICAL.parse(text.replace(/^\uFEFF/, '')), findZone);
       calendars.push(calendar);
       for (const vevent of calendar.getAllSubcomponents('vevent')) {
         const uid = textProperty(vevent, 'uid');
@@ -340,6 +344,9 @@ export function expandEvents(icsTexts, window, { onError } = {}) {
         }
       }
     } catch (error) {
+      if (strict) {
+        throw new Error(`unreadable iCalendar object: ${error.message}`, { cause: error });
+      }
       onError?.(error);
     }
   }

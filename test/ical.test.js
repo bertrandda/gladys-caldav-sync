@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { expandEvents } from '../src/ical.js';
-import { PARIS_VTIMEZONE, ics } from './helpers.js';
+import { PARIS_VTIMEZONE, ics, vevent } from './helpers.js';
 
 const NEW_YORK_VTIMEZONE = `BEGIN:VTIMEZONE
 TZID:America/New_York
@@ -578,5 +578,35 @@ END:VEVENT`),
   assert.deepEqual(
     events.map((e) => e.uid),
     ['ok'],
+  );
+});
+
+test('in strict mode, an unreadable object throws instead of being left out', () => {
+  const readable = ics(vevent('ok', '20261010T100000Z', '20261010T110000Z'));
+  assert.throws(
+    () => expandEvents([readable, readable.replace('END:VCALENDAR', '')], window, { strict: true }),
+    /^Error: unreadable iCalendar object: /,
+  );
+  // One broken event is not a broken object: the others are kept.
+  const errors = [];
+  const broken = 'BEGIN:VEVENT\nUID:broken\nDTSTART:tomorrow\nEND:VEVENT';
+  const events = expandEvents(
+    [ics(broken, vevent('ok', '20261010T100000Z', '20261010T110000Z'))],
+    window,
+    { strict: true, onError: (error) => errors.push(error) },
+  );
+  assert.deepEqual(
+    events.map((e) => e.uid),
+    ['ok'],
+  );
+  assert.equal(errors.length, 1);
+});
+
+test('a byte order mark before the calendar is ignored', () => {
+  const text = `\uFEFF${ics(vevent('bom', '20261010T100000Z', '20261010T110000Z'))}`;
+  const events = expandEvents([text], window, { strict: true });
+  assert.deepEqual(
+    events.map((e) => e.uid),
+    ['bom'],
   );
 });
