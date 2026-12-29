@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createFakeGladys } from '@gladysassistant/integration-sdk/testing';
 import { DEFAULT_CONFIG } from '../src/config.js';
-import { calendarExternalId } from '../src/mapping.js';
+import { LIMITS, calendarExternalId } from '../src/mapping.js';
 import { splitWindow, syncAccount, syncWindow } from '../src/sync.js';
 import { account, createFakeCalDav, ics, vevent } from './helpers.js';
 
@@ -161,6 +161,74 @@ test('a calendar removed from the server is deleted from Gladys', async () => {
   );
   assert.equal(gladys.fake.calendarEvents.length, 0);
   assert.equal(gladys.fake.deletedCalendars.length, 1);
+});
+
+test('calendars coming back after an empty listing are published again', async () => {
+  const listed = [
+    {
+      url: WORK,
+      name: 'Work',
+      ctag: '1',
+      objects: [ics(vevent('w', '20261005T090000Z', '20261005T100000Z'))],
+    },
+  ];
+  const calendars = [...listed];
+  const { gladys, caldav, john } = setup(calendars);
+  const cache = { ctags: new Map() };
+  await run(gladys, caldav, john, cache);
+
+  // The storage of the server is unavailable for one pass, then back unchanged.
+  calendars.pop();
+  await run(gladys, caldav, john, cache);
+  assert.deepEqual(gladys.fake.calendars, []);
+  calendars.push(...listed);
+
+  const summary = await run(gladys, caldav, john, cache);
+  assert.deepEqual(summary, { calendars: 1, events: 1, skipped: 0, errors: [] });
+  assert.equal(gladys.fake.calendars.length, 1);
+  assert.equal(gladys.fake.calendarEvents.length, 1);
+});
+
+test('a calendar Gladys no longer has is published again, with its events', async () => {
+  const objects = (uid) => [ics(vevent(uid, '20261005T090000Z', '20261005T100000Z'))];
+  const { gladys, caldav, john } = setup([
+    { url: WORK, name: 'Work', ctag: '1', objects: objects('w') },
+    { url: HOME, name: 'Home', ctag: '1', objects: objects('h') },
+  ]);
+  const cache = { ctags: new Map() };
+  await run(gladys, caldav, john, cache);
+  // Deleted on the Gladys side: nothing changed on the server.
+  await gladys.deleteCalendar(calendarExternalId(gladys, 'john', HOME));
+
+  const summary = await run(gladys, caldav, john, cache);
+  assert.deepEqual(summary.errors, []);
+  assert.deepEqual(gladys.fake.calendarEvents.map((e) => e.name).sort(), ['h', 'w']);
+  // The untouched calendar is not read again.
+  const fetched = caldav.calls.filter((c) => c.type === 'fetchObjects').map((c) => c.url);
+  assert.deepEqual(fetched, [WORK, HOME, HOME]);
+});
+
+test('a calendar can be replaced once the limit per user is reached', async () => {
+  const numbered = (n) => ({
+    url: `${SERVER}/calendars/john/${String(n).padStart(3, '0')}/`,
+    name: `Calendar ${n}`,
+    ctag: '1',
+    objects: [],
+  });
+  const calendars = Array.from({ length: LIMITS.calendarsPerUser }, (_, i) => numbered(i + 1));
+  const { gladys, caldav, john } = setup(calendars);
+  const cache = { ctags: new Map() };
+  await run(gladys, caldav, john, cache);
+  calendars.shift();
+  calendars.push(numbered(LIMITS.calendarsPerUser + 1));
+
+  const summary = await run(gladys, caldav, john, cache);
+  assert.equal(summary.calendars, LIMITS.calendarsPerUser);
+  assert.deepEqual(summary.errors, []);
+  const names = gladys.fake.calendars.map((c) => c.name);
+  assert.equal(names.length, LIMITS.calendarsPerUser);
+  assert.ok(names.includes(`Calendar ${LIMITS.calendarsPerUser + 1}`));
+  assert.ok(!names.includes('Calendar 1'));
 });
 
 test('an event URL with a capitalized scheme does not fail its calendar', async () => {
