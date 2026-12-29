@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createFakeGladys } from '@gladysassistant/integration-sdk/testing';
 import { DEFAULT_CONFIG } from '../src/config.js';
-import { calendarExternalId } from '../src/mapping.js';
+import { LIMITS, calendarExternalId } from '../src/mapping.js';
 import { splitWindow, syncAccount, syncWindow } from '../src/sync.js';
 import { account, createFakeCalDav, ics, vevent } from './helpers.js';
 
@@ -163,6 +163,90 @@ test('a calendar removed from the server is deleted from Gladys', async () => {
   assert.equal(gladys.fake.deletedCalendars.length, 1);
 });
 
+test('calendars coming back after an empty listing are published again', async () => {
+  const listed = [
+    {
+      url: WORK,
+      name: 'Work',
+      ctag: '1',
+      objects: [ics(vevent('w', '20261005T090000Z', '20261005T100000Z'))],
+    },
+  ];
+  const calendars = [...listed];
+  const { gladys, caldav, john } = setup(calendars);
+  const cache = { ctags: new Map() };
+  await run(gladys, caldav, john, cache);
+
+  // The storage of the server is unavailable for one pass, then back unchanged.
+  calendars.pop();
+  await run(gladys, caldav, john, cache);
+  assert.deepEqual(gladys.fake.calendars, []);
+  calendars.push(...listed);
+
+  const summary = await run(gladys, caldav, john, cache);
+  assert.deepEqual(summary, { calendars: 1, events: 1, skipped: 0, errors: [] });
+  assert.equal(gladys.fake.calendars.length, 1);
+  assert.equal(gladys.fake.calendarEvents.length, 1);
+});
+
+test('a calendar Gladys no longer has is published again, with its events', async () => {
+  const objects = (uid) => [ics(vevent(uid, '20261005T090000Z', '20261005T100000Z'))];
+  const { gladys, caldav, john } = setup([
+    { url: WORK, name: 'Work', ctag: '1', objects: objects('w') },
+    { url: HOME, name: 'Home', ctag: '1', objects: objects('h') },
+  ]);
+  const cache = { ctags: new Map() };
+  await run(gladys, caldav, john, cache);
+  // Deleted on the Gladys side: nothing changed on the server.
+  await gladys.deleteCalendar(calendarExternalId(gladys, 'john', HOME));
+
+  const summary = await run(gladys, caldav, john, cache);
+  assert.deepEqual(summary.errors, []);
+  assert.deepEqual(gladys.fake.calendarEvents.map((e) => e.name).sort(), ['h', 'w']);
+  // The untouched calendar is not read again.
+  const fetched = caldav.calls.filter((c) => c.type === 'fetchObjects').map((c) => c.url);
+  assert.deepEqual(fetched, [WORK, HOME, HOME]);
+});
+
+test('a calendar can be replaced once the limit per user is reached', async () => {
+  const numbered = (n) => ({
+    url: `${SERVER}/calendars/john/${String(n).padStart(3, '0')}/`,
+    name: `Calendar ${n}`,
+    ctag: '1',
+    objects: [],
+  });
+  const calendars = Array.from({ length: LIMITS.calendarsPerUser }, (_, i) => numbered(i + 1));
+  const { gladys, caldav, john } = setup(calendars);
+  const cache = { ctags: new Map() };
+  await run(gladys, caldav, john, cache);
+  calendars.shift();
+  calendars.push(numbered(LIMITS.calendarsPerUser + 1));
+
+  const summary = await run(gladys, caldav, john, cache);
+  assert.equal(summary.calendars, LIMITS.calendarsPerUser);
+  assert.deepEqual(summary.errors, []);
+  const names = gladys.fake.calendars.map((c) => c.name);
+  assert.equal(names.length, LIMITS.calendarsPerUser);
+  assert.ok(names.includes(`Calendar ${LIMITS.calendarsPerUser + 1}`));
+  assert.ok(!names.includes('Calendar 1'));
+});
+
+test('an event URL with a capitalized scheme does not fail its calendar', async () => {
+  const withUrl = ics(
+    'BEGIN:VEVENT\nUID:visio\nDTSTART:20261005T090000Z\nDTEND:20261005T100000Z\n' +
+      'SUMMARY:Visio\nURL:Https://meet.example.com/Room\nEND:VEVENT',
+  );
+  const other = ics(vevent('other', '20261006T090000Z', '20261006T100000Z'));
+  const { gladys, caldav, john } = setup([
+    { url: WORK, name: 'Work', ctag: '1', objects: [withUrl, other] },
+  ]);
+  const summary = await run(gladys, caldav, john);
+  assert.deepEqual(summary.errors, []);
+  assert.equal(gladys.fake.calendarEvents.length, 2);
+  const visio = gladys.fake.calendarEvents.find((e) => e.name === 'Visio');
+  assert.equal(visio.url, 'https://meet.example.com/Room');
+});
+
 test('more than 500 events are published in disjoint sub-windows', async () => {
   // A 30-minute meeting every day at 09:00, with 3 occurrences per day.
   const objects = [];
@@ -311,6 +395,38 @@ test('a failing feed does not stop the other calendars', async () => {
   assert.equal(summary.errors.length, 1);
   assert.match(summary.errors[0], /^Holidays: feed example.org: 404/);
   assert.equal(gladys.fake.calendarEvents.length, 1);
+});
+
+test('an unreadable feed is an error and keeps the events of the last reading', async () => {
+  const subscription = holidays(
+    FULL_DAY('armistice', '20261111', 'Armistice'),
+    FULL_DAY('christmas', '20261225', 'Christmas'),
+  );
+  const complete = subscription.feed;
+  const { gladys, caldav, john } = setup([], [subscription]);
+  const cache = { ctags: new Map() };
+  await run(gladys, caldav, john, cache);
+  const names = () => gladys.fake.calendarEvents.map((e) => e.name).sort();
+  assert.deepEqual(names(), ['Armistice', 'Christmas']);
+
+  for (const unreadable of [
+    // Cut short in the middle of an event, then right after one.
+    complete.slice(0, complete.indexOf('SUMMARY:Christmas')),
+    complete.slice(0, complete.indexOf('END:VCALENDAR')),
+    // The feed parses, but none of its events can be read.
+    complete.replaceAll(';VALUE=DATE', ''),
+  ]) {
+    subscription.feed = unreadable;
+    const summary = await run(gladys, caldav, john, cache);
+    assert.equal(summary.errors.length, 1);
+    assert.match(summary.errors[0], /^Holidays: unreadable iCalendar object/);
+    assert.deepEqual(names(), ['Armistice', 'Christmas']);
+  }
+
+  // Readable again: the next pass publishes it.
+  subscription.feed = ics(FULL_DAY('easter', '20270329', 'Easter'));
+  assert.deepEqual((await run(gladys, caldav, john, cache)).errors, []);
+  assert.deepEqual(names(), ['Easter']);
 });
 
 test('a subscription switched off is skipped, one removed is deleted', async () => {

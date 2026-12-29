@@ -2,8 +2,9 @@
 // One synchronization pass of one user's CalDAV account into Gladys.
 //
 //   1. list the calendars of the server and the webcal subscriptions of the
-//      account, publish them (publishCalendars);
-//   2. delete the Gladys calendars that disappeared from the server;
+//      account;
+//   2. delete the Gladys calendars that disappeared from the server, then
+//      publish the others (publishCalendars);
 //   3. for every calendar the user did not switch off (`sync: false`), fetch
 //      the objects of the window (the whole feed for a subscription), expand
 //      the recurrences and publish the
@@ -115,14 +116,10 @@ export async function syncAccount(gladys, account, { client, config, now, cache,
   const inputs = remoteCalendars.map((calendar) => toCalendarInput(gladys, user, calendar));
   summary.calendars = inputs.length;
 
-  const signature = JSON.stringify(inputs);
-  if (inputs.length > 0 && cache.calendars !== signature) {
-    await write(() => gladys.publishCalendars(user.selector, inputs));
-    cache.calendars = signature;
-  }
-
   // 2) Calendars known by Gladys: the ones gone from the server are deleted,
-  // the ones the user switched off are skipped (a push would be a 403).
+  // the ones the user switched off are skipped (a push would be a 403). Deleted
+  // BEFORE publishing the others: Gladys counts both, and refuses them all when
+  // they exceed its limit per user.
   const published = await gladys.getCalendars(user.selector);
   const remoteIds = new Set(inputs.map((input) => input.external_id));
   for (const calendar of published) {
@@ -133,6 +130,19 @@ export async function syncAccount(gladys, account, { client, config, now, cache,
     }
   }
   const disabled = new Set(published.filter((c) => c.sync === false).map((c) => c.external_id));
+
+  // The cache only tells what the previous pass published: a calendar Gladys no
+  // longer has is published again, with its events, even if nothing changed.
+  const publishedIds = new Set(published.map((calendar) => calendar.external_id));
+  const missing = inputs.filter((input) => !publishedIds.has(input.external_id));
+  for (const input of missing) {
+    cache.ctags.delete(input.external_id);
+  }
+  const signature = JSON.stringify(inputs);
+  if (inputs.length > 0 && (missing.length > 0 || cache.calendars !== signature)) {
+    await write(() => gladys.publishCalendars(user.selector, inputs));
+    cache.calendars = signature;
+  }
 
   // 3) Events, calendar by calendar: one failing calendar does not stop the
   // others.
@@ -170,6 +180,10 @@ export async function syncAccount(gladys, account, { client, config, now, cache,
         icsTexts = await client.fetchObjects(calendar, window);
       }
       const occurrences = expandEvents(icsTexts, window, {
+        // A feed holds all the events of its calendar: publishing nothing when
+        // it is unreadable (cut short, no readable event…) would delete them
+        // from Gladys.
+        strict: calendar.subscription === true,
         onError: (error) =>
           logger.warn(
             `${user.selector}: unreadable object in "${calendar.name}": ${error.message}`,

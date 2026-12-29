@@ -55,6 +55,9 @@ with the same toggles.
   reachable from your Gladys. It is read without your CalDAV credentials.
 - A feed is read at every sync, but written to Gladys only when its content
   changed.
+- A feed in error (unreachable, incomplete, unreadable or too big) keeps in
+  Gladys the events of its last successful reading. A feed can hold up to 10 MB
+  and 150,000 lines, about 15,000 events.
 - A subscription that only exists in a client application (a calendar
   subscribed in Thunderbird or on a phone only) is not on the server: the
   integration cannot see it.
@@ -124,6 +127,10 @@ causes:
   calendar whose address no longer works: check it in your calendar
   application. The error names the feed's host only, its full address may
   hold a private key.
+- **"unreadable iCalendar object"**, or **"feed larger than …"** / **"feed
+  longer than …"** — a subscribed calendar whose content is incomplete or
+  invalid, or too big for the integration: report it to its publisher, or
+  subscribe to a shorter feed.
 
 The administrator finds the details of the errors in the integration logs
 (the integration page, supervision tab). Passwords never show up there.

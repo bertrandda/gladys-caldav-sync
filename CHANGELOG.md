@@ -31,6 +31,22 @@ the notes of the version's GitHub Release.
   the recurrence is a date without time (`UNTIL=20261007`).
 - A modified or cancelled occurrence with a missing or unreadable start no longer
   removes the other occurrences of its event.
+- Calendars no longer stay in error (`CALENDAR_NOT_FOUND`) until the next
+  restart when they come back after the server listed none, or after being
+  deleted from Gladys: they are created again with their events.
+- An event whose URL starts with a capital letter (`Https://…`, as phone
+  keyboards write it) no longer prevents the synchronization of its whole
+  calendar.
+- A webcal subscription whose feed is cut short, or has no readable event, is now
+  reported in error and keeps its events in Gladys, instead of silently losing
+  them all. The feeds holding several calendars in a row, starting with a byte
+  order mark or with doubled carriage returns are now read.
+- Replacing a calendar when 50 are already synced, or switching to an account
+  that exceeds 50 calendars with the previous one, no longer blocks the
+  synchronization.
+- A very big webcal feed no longer makes the integration run out of memory and
+  restart in a loop, for every user: a feed is now limited to 10 MB (instead of
+  20 MB) and 150,000 lines, and reported in error beyond.
 
 ## [1.1.2] - 2026-12-01
 

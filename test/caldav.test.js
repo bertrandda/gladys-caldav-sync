@@ -403,8 +403,10 @@ test('a failing feed names its host only', async () => {
     [new Response('<html>login</html>'), /not an iCalendar feed/],
     [
       new Response('BEGIN:VCALENDAR', { headers: { 'content-length': String(50 * 1024 * 1024) } }),
-      /feed larger than 20 MB/,
+      /feed larger than 10 MB/,
     ],
+    // Few bytes, but too many lines to parse in the memory of the container.
+    [new Response(`BEGIN:VCALENDAR\n${'X:1\n'.repeat(150_000)}`), /feed longer than 150000 lines/],
   ];
   for (const [answer, expected] of cases) {
     const server = fakeServer({ objects: OBJECTS, feeds: { [subscription.source]: answer } });
@@ -415,6 +417,19 @@ test('a failing feed names its host only', async () => {
       return true;
     });
   }
+});
+
+test('the folded lines of a long description do not count as feed lines', async () => {
+  const subscription = { name: 'Holidays', source: 'https://feeds.example.org/long.ics' };
+  const text = ics(
+    `BEGIN:VEVENT\nUID:long\nDTSTART:20261010T100000Z\nDESCRIPTION:a${'\n b'.repeat(150_000)}\nEND:VEVENT`,
+  );
+  const server = fakeServer({
+    objects: OBJECTS,
+    feeds: { [subscription.source]: new Response(text) },
+  });
+  const client = await createCalDavClient(ACCOUNT, { fetch: server.fetch });
+  assert.equal((await client.fetchSubscription(subscription)).text, text);
 });
 
 test('feedUrl turns webcal into https and refuses other schemes', () => {

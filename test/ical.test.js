@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { expandEvents } from '../src/ical.js';
-import { PARIS_VTIMEZONE, ics } from './helpers.js';
+import { PARIS_VTIMEZONE, ics, vevent } from './helpers.js';
 
 const NEW_YORK_VTIMEZONE = `BEGIN:VTIMEZONE
 TZID:America/New_York
@@ -579,4 +579,52 @@ END:VEVENT`),
     events.map((e) => e.uid),
     ['ok'],
   );
+});
+
+test('in strict mode, an unreadable object throws instead of being left out', () => {
+  const readable = ics(vevent('ok', '20261010T100000Z', '20261010T110000Z'));
+  assert.throws(
+    () => expandEvents([readable, readable.replace('END:VCALENDAR', '')], window, { strict: true }),
+    /^Error: unreadable iCalendar object: /,
+  );
+  // One broken event is not a broken object: the others are kept.
+  const errors = [];
+  const broken = 'BEGIN:VEVENT\nUID:broken\nDTSTART:tomorrow\nEND:VEVENT';
+  const events = expandEvents(
+    [ics(broken, vevent('ok', '20261010T100000Z', '20261010T110000Z'))],
+    window,
+    { strict: true, onError: (error) => errors.push(error) },
+  );
+  assert.deepEqual(
+    events.map((e) => e.uid),
+    ['ok'],
+  );
+  assert.equal(errors.length, 1);
+});
+
+test('in strict mode, a text without any readable event throws', () => {
+  const read = (...components) => expandEvents([ics(...components)], window, { strict: true });
+  const broken = (uid) => `BEGIN:VEVENT\nUID:${uid}\nDTSTART:20261020\nEND:VEVENT`;
+  assert.throws(() => read(broken('a'), broken('b')), /none of its 2 event\(s\) could be read/);
+  assert.throws(() => read('BEGIN:VEVENT\nDTSTART:20261020T100000Z\nEND:VEVENT'), /none of its 1/);
+  assert.throws(
+    () => read('BEGIN:VEVENT\nUID:c\nRECURRENCE-ID:never\nEND:VEVENT'),
+    /none of its 1/,
+  );
+  // No event at all, or none in the window, is a valid calendar.
+  assert.deepEqual(read(), []);
+  assert.deepEqual(read(vevent('old', '20200101T100000Z', '20200101T110000Z')), []);
+  assert.deepEqual(read(broken('a'), vevent('old', '20200101T100000Z', '20200101T110000Z')), []);
+});
+
+test('the feeds ical.js does not read as they are', () => {
+  const calendar = (uid) => ics(vevent(uid, '20261010T100000Z', '20261010T110000Z'));
+  const uids = (text) => expandEvents([text], window, { strict: true }).map((e) => e.uid);
+  assert.deepEqual(uids(`\uFEFF${calendar('bom')}`), ['bom']);
+  assert.deepEqual(uids(calendar('cr').replaceAll('\r\n', '\r\r\n')), ['cr']);
+  // Several VCALENDARs in a row.
+  assert.deepEqual(uids(['a', 'b'].map(calendar).join('\r\n')), ['a', 'b']);
+  assert.deepEqual(uids(['a', 'b', 'c'].map(calendar).join('\r\n')), ['a', 'b', 'c']);
+  // Not a calendar: an error, not a calendar without events.
+  assert.throws(() => uids(vevent('alone', '20261010T100000Z', '20261010T110000Z')), /VCALENDAR/);
 });
