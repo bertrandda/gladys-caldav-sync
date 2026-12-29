@@ -163,6 +163,22 @@ test('a calendar removed from the server is deleted from Gladys', async () => {
   assert.equal(gladys.fake.deletedCalendars.length, 1);
 });
 
+test('an event URL with a capitalized scheme does not fail its calendar', async () => {
+  const withUrl = ics(
+    'BEGIN:VEVENT\nUID:visio\nDTSTART:20261005T090000Z\nDTEND:20261005T100000Z\n' +
+      'SUMMARY:Visio\nURL:Https://meet.example.com/Room\nEND:VEVENT',
+  );
+  const other = ics(vevent('other', '20261006T090000Z', '20261006T100000Z'));
+  const { gladys, caldav, john } = setup([
+    { url: WORK, name: 'Work', ctag: '1', objects: [withUrl, other] },
+  ]);
+  const summary = await run(gladys, caldav, john);
+  assert.deepEqual(summary.errors, []);
+  assert.equal(gladys.fake.calendarEvents.length, 2);
+  const visio = gladys.fake.calendarEvents.find((e) => e.name === 'Visio');
+  assert.equal(visio.url, 'https://meet.example.com/Room');
+});
+
 test('more than 500 events are published in disjoint sub-windows', async () => {
   // A 30-minute meeting every day at 09:00, with 3 occurrences per day.
   const objects = [];

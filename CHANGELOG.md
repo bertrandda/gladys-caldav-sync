@@ -31,6 +31,9 @@ the notes of the version's GitHub Release.
   the recurrence is a date without time (`UNTIL=20261007`).
 - A modified or cancelled occurrence with a missing or unreadable start no longer
   removes the other occurrences of its event.
+- An event whose URL starts with a capital letter (`Https://…`, as phone
+  keyboards write it) no longer prevents the synchronization of its whole
+  calendar.
 
 ## [1.1.2] - 2026-12-01
 

@@ -108,3 +108,18 @@ test('toEventInput names an untitled event in the user language', () => {
     '(No title)',
   );
 });
+
+test('toEventInput writes the scheme of a URL in lower case, as Gladys wants it', () => {
+  const urlOf = (url) =>
+    toEventInput(gladys, user, {
+      uid: 'uid-3',
+      occurrence: null,
+      summary: 'Visio',
+      url,
+      start: '2026-10-14T07:00:00.000Z',
+      end: '2026-10-14T07:30:00.000Z',
+      allDay: false,
+    }).url;
+  assert.equal(urlOf('Https://Example.com/Room'), 'https://Example.com/Room');
+  assert.equal(urlOf('HTTP://example.com/a'), 'http://example.com/a');
+});

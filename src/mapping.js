@@ -103,7 +103,9 @@ function httpUrl(value) {
   if (text.length === 0 || text.length > LIMITS.eventUrl || !/^https?:\/\//i.test(text)) {
     return null;
   }
-  return text;
+  // Phone keyboards capitalize the first letter: Gladys only accepts the scheme
+  // in lower case, and refuses the whole batch of events for one URL.
+  return text.replace(/^https?/i, (scheme) => scheme.toLowerCase());
 }
 
 /**
