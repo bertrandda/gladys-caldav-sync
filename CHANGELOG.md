@@ -10,6 +10,8 @@ the notes of the version's GitHub Release.
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-29
+
 ### Fixed
 
 - Memory growth, and slow synchronizations, with calendars whose events name a
@@ -110,7 +112,8 @@ the notes of the version's GitHub Release.
 - "Sync now" action in the Configuration screen.
 - Connection status reporting the accounts that fail to sync.
 
-[Unreleased]: https://github.com/bertrandda/gladys-caldav-sync/compare/v1.1.2...HEAD
+[Unreleased]: https://github.com/bertrandda/gladys-caldav-sync/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/bertrandda/gladys-caldav-sync/compare/v1.1.2...v1.2.0
 [1.1.2]: https://github.com/bertrandda/gladys-caldav-sync/compare/v1.1.1...v1.1.2
 [1.1.1]: https://github.com/bertrandda/gladys-caldav-sync/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/bertrandda/gladys-caldav-sync/compare/v1.0.1...v1.1.0
